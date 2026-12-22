@@ -16,7 +16,7 @@ from twisted.internet import reactor
 import NavigationInstance
 from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import (config, ConfigSubsection,
- ConfigSelection, ConfigInteger, ConfigBoolean)
+ ConfigSelection, ConfigInteger, ConfigBoolean, ConfigPassword)
 from Components.Label import Label
 from Components.Language import language
 from Components.ScrollLabel import ScrollLabel
@@ -130,6 +130,7 @@ CfgPlTr.showsource = ConfigSelection(default='yes', choices=[('yes', _('Yes')), 
 CfgPlTr.showtrace = ConfigBoolean(default=False)
 CfgPlTr.infobar = ConfigBoolean(default=False)
 CfgPlTr.prefetch = ConfigInteger(4, (0, 9))
+CfgPlTr.deepl_key = ConfigPassword(default='', fixed_size=False)
 
 curr_dest = CfgPlTr.destination.getValue()
 
@@ -194,19 +195,21 @@ def applySkinVars(skin, dict):
 last_fetch = 0          # Leave some time between two calls
 
 
-def fetch_json(url, params, post):
+def fetch_json(url, params, post, headers=()):
     global last_fetch
     delay = last_fetch + 0.3 - time.monotonic()
     if delay > 0:
         time.sleep(delay)
     last_fetch = time.monotonic()
 
-    query = urlencode(params)
+    query = urlencode(params, doseq=True)
     if post:
         request = Request(url, data=query.encode('utf-8'))
     else:
         request = Request(url + '?' + query)
     request.add_header('User-Agent', 'Mozilla/5.0')
+    for (name, value) in headers:
+        request.add_header(name, value)
     with urlopen(request, timeout=10) as response:
         return json.loads(response.read().decode('utf-8'))
 
@@ -250,9 +253,36 @@ def translate_mymemory(text, source, dest):
     return result
 
 
+# DeepL needs an account, and is used first if its key is set.
+# The texts between the separators (see sepline) are sent as a list.
+#
+deepl_langs = {'en': 'EN-GB', 'no': 'NB', 'pt': 'PT-PT'}
+
+
+def translate_deepl(text, source, dest):
+    key = CfgPlTr.deepl_key.getValue().strip()
+    pieces = re.split(r'(^\*{3,}\n)', text, flags=re.M)   # Each second one is a separator
+    texts = [i for i in range(0, len(pieces), 2) if pieces[i].strip()]
+    params = {'text': [pieces[i].strip() for i in texts], 'target_lang': deepl_langs.get(dest, dest.upper())}
+    if source != 'auto':
+        params['source_lang'] = 'NB' if source == 'no' else source.upper()
+    host = 'api-free.deepl.com' if key.endswith(':fx') else 'api.deepl.com'
+    data = fetch_json('https://%s/v2/translate' % host, params, True, [('Authorization', 'DeepL-Auth-Key ' + key)])
+    for (i, translation) in zip(texts, data['translations'], strict=True):
+        pieces[i] = translation['text'] + ('\n' if pieces[i].endswith('\n') else '')
+    return ''.join(pieces)
+
+
 # A service that refuses to work is the last choice for ten minutes.
 #
 service_pause = {}      # function -> end of the pause
+
+
+def reset_services(configElement):
+    service_pause.clear()
+
+
+CfgPlTr.deepl_key.addNotifier(reset_services, initial_call=False)
 
 
 # Translate nothing in advance in the meantime: the others have small quotas.
@@ -264,6 +294,8 @@ def service_refused():
 def PART_translate(enc_text, source, dest):
     text = unquote(enc_text)
     services = [translate_gtx, translate_clients5, translate_mymemory]
+    if CfgPlTr.deepl_key.getValue().strip():
+        services.insert(0, translate_deepl)
     services.sort(key=lambda service: service_pause.get(service, 0) > time.monotonic())
     for translate in services:
         try:

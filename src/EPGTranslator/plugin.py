@@ -1,22 +1,17 @@
-# -*- coding: utf-8 -*-
-#
 import json
+import os
 import re
 import time
-import os
 import traceback
 import weakref
-
-# Python3 version
-from urllib.parse import quote, unquote, urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from twisted.internet import reactor
 
 import NavigationInstance
 from Components.ActionMap import ActionMap, HelpableActionMap
-from Components.config import (config, ConfigSubsection,
- ConfigSelection, ConfigInteger, ConfigBoolean, ConfigPassword)
+from Components.config import config, ConfigSubsection, ConfigSelection, ConfigInteger, ConfigYesNo, ConfigPassword
 from Components.Label import Label
 from Components.Language import language
 from Components.ScrollLabel import ScrollLabel
@@ -35,18 +30,9 @@ from Screens.VirtualKeyBoard import VirtualKeyBoard
 from ServiceReference import ServiceReference
 from Tools.Directories import resolveFilename, SCOPE_CONFIG
 
-from .AutoflushCache import AutoflushCache
-
-# Get the skin settings etc.
-# These are defined wrt a FullHD setting, and will be scaled if
-# the actual resolution differs.
-#
-from .Skin import MySD
-
-# for localized messages
 from . import _, __version__, PluginLanguageDomain
-
-EPGTrans_vers = __version__
+from .AutoflushCache import AutoflushCache
+from .Skin import MySD      # The skin is for Full HD, enigma2 scales it
 
 # Useful constants for EPG fetching.
 #
@@ -60,17 +46,10 @@ EPGTrans_vers = __version__
 
 EPG_OPTIONS = 'BDTSEINX'    # X is not a returned-value setting
 
-# Now split this into mnemonic indices, skipping any X
-# Then we can use epg_T etc... and means that any change to EPG_OPTIONS
-# is automatically handled
+# The position of each value in what is returned for these options.
 #
-ci = 0
-for i in range(len(EPG_OPTIONS)):
-    if EPG_OPTIONS[i] == 'X':
-        continue
-    exec("epg_%s = %d" % (EPG_OPTIONS[i], ci))  # FIME : Refactor to not used exec
-    ci += 1
-epg_PB = ci  # Extra index for Playback Begin time.
+(epg_B, epg_D, epg_T, epg_S, epg_E, epg_I, epg_N) = range(7)
+epg_PB = 7  # Extra index for Playback Begin time.
 
 # -*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-
 # Configuration settings.
@@ -78,23 +57,23 @@ epg_PB = ci  # Extra index for Playback Begin time.
 # The list of available languages (sorted alphabetically)
 #
 langs = [
-('af', _('Afrikaans')), ('sq', _('Albanian')), ('ar', _('Arabic')),
-('az', _('Azerbaijani')), ('eu', _('Basque')), ('be', _('Belarusian')),
-('bs', _('Bosnian')), ('bg', _('Bulgarian')), ('ca', _('Catalan')),
-('ceb', _('Cebuano')), ('hr', _('Croatian')), ('cs', _('Czech')),
-('da', _('Danish')), ('nl', _('Dutch')), ('en', _('English')),
-('et', _('Estonian')), ('tl', _('Filipino')), ('fi', _('Finnish')),
-('fr', _('French')), ('gl', _('Galician')), ('de', _('German')),
-('el', _('Greek')), ('ht', _('Haitian Creole')), ('hu', _('Hungarian')),
-('is', _('Icelandic')), ('id', _('Indonesian')), ('ga', _('Irish')),
-('it', _('Italian')), ('jw', _('Javanese')), ('lv', _('Latvian')),
-('lt', _('Lithuanian')), ('mk', _('Macedonian')), ('ms', _('Malay')),
-('mt', _('Maltese')), ('no', _('Norwegian')), ('fa', _('Persian')),
-('pl', _('Polish')), ('pt', _('Portuguese')), ('ro', _('Romanian')),
-('ru', _('Russian')), ('sr', _('Serbian')), ('sk', _('Slovak')),
-('sl', _('Slovenian')), ('es', _('Spanish')), ('sw', _('Swahili')),
-('sv', _('Swedish')), ('tr', _('Turkish')), ('uk', _('Ukrainian')),
-('ur', _('Urdu')), ('vi', _('Vietnamese')), ('cy', _('Welsh'))
+    ('af', _('Afrikaans')), ('sq', _('Albanian')), ('ar', _('Arabic')),
+    ('az', _('Azerbaijani')), ('eu', _('Basque')), ('be', _('Belarusian')),
+    ('bs', _('Bosnian')), ('bg', _('Bulgarian')), ('ca', _('Catalan')),
+    ('ceb', _('Cebuano')), ('hr', _('Croatian')), ('cs', _('Czech')),
+    ('da', _('Danish')), ('nl', _('Dutch')), ('en', _('English')),
+    ('et', _('Estonian')), ('tl', _('Filipino')), ('fi', _('Finnish')),
+    ('fr', _('French')), ('gl', _('Galician')), ('de', _('German')),
+    ('el', _('Greek')), ('ht', _('Haitian Creole')), ('hu', _('Hungarian')),
+    ('is', _('Icelandic')), ('id', _('Indonesian')), ('ga', _('Irish')),
+    ('it', _('Italian')), ('jw', _('Javanese')), ('lv', _('Latvian')),
+    ('lt', _('Lithuanian')), ('mk', _('Macedonian')), ('ms', _('Malay')),
+    ('mt', _('Maltese')), ('no', _('Norwegian')), ('fa', _('Persian')),
+    ('pl', _('Polish')), ('pt', _('Portuguese')), ('ro', _('Romanian')),
+    ('ru', _('Russian')), ('sr', _('Serbian')), ('sk', _('Slovak')),
+    ('sl', _('Slovenian')), ('es', _('Spanish')), ('sw', _('Swahili')),
+    ('sv', _('Swedish')), ('tr', _('Turkish')), ('uk', _('Ukrainian')),
+    ('ur', _('Urdu')), ('vi', _('Vietnamese')), ('cy', _('Welsh'))
 ]
 # Sort this list using the user's default language.
 #
@@ -104,10 +83,7 @@ rtol = {'ar', 'fa', 'ur'}
 
 
 def get_lang(index):
-    for lang in langs:
-        if lang[0] == index:
-            return lang[1]
-    return "Unknown"
+    return dict(langs).get(index, index)
 
 
 # Source has an auto option in first place on the list
@@ -124,11 +100,11 @@ CfgPlTr.source = ConfigSelection(default='auto', choices=[('auto', _('Detect Lan
 #
 CfgPlTr.destination = ConfigSelection(default='en', choices=langs)
 CfgPlTr.alternate = ConfigSelection(default='en', choices=langs)
-CfgPlTr.start_EV_trans = ConfigBoolean(default=False)
+CfgPlTr.start_EV_trans = ConfigYesNo(default=False)
 CfgPlTr.timeout_hr = ConfigInteger(0, (0, 350))
 CfgPlTr.showsource = ConfigSelection(default='yes', choices=[('yes', _('Yes')), ('no', _('No'))])
-CfgPlTr.showtrace = ConfigBoolean(default=False)
-CfgPlTr.infobar = ConfigBoolean(default=False)
+CfgPlTr.showtrace = ConfigYesNo(default=False)
+CfgPlTr.infobar = ConfigYesNo(default=False)
 CfgPlTr.prefetch = ConfigInteger(4, (0, 9))
 CfgPlTr.deepl_key = ConfigPassword(default='', fixed_size=False)
 
@@ -144,10 +120,21 @@ def sync_curr_dest(configElement):
 
 CfgPlTr.destination.addNotifier(sync_curr_dest, initial_call=False)
 
+
+# Change between the destination and the alternate language.
+#
+def toggle_dest():
+    global curr_dest
+    if curr_dest == CfgPlTr.destination.getValue():
+        curr_dest = CfgPlTr.alternate.getValue()
+    else:
+        curr_dest = CfgPlTr.destination.getValue()
+
+
 # Now we have the config vars, create an AutoflushCache to hold the
 # translations. We are storing tuples, so give a suitable null_return
 #
-AfCache = AutoflushCache(CfgPlTr.timeout_hr.getValue(), null_return=(None, None))
+AfCache = AutoflushCache(null_return=(None, None))
 
 # The cache survives a restart in this file. It is written when enigma2
 # stops, and at most every half an hour to spare the flash memory.
@@ -161,37 +148,14 @@ cache_saved = 0
 #
 
 # ==================================================================
-# Interpolate dynamic values using {xxx}.
-# Used for skins, where time formats may contain %H:%M etc...,
-# making % replacements a bit messy
-#
-
-
-def applySkinVars(skin, dict):
-    for key in list(dict.keys()):   # Py3 needs the list, Py2 is OK with it
-        try:
-            skin = skin.replace('{' + key + '}', dict[key])
-        except Exception as e:
-            print(e, '@key=', key)
-    return skin
-
-# ==================================================================
-# A function to make a call to Google translate
-# It may be dealing with only a sub-text of the original as
-# DO_translation() will be splitting and long text and making
-# multiple calls here.
-# Spilt from DO_translation() to make the code more readable, and hence
-# more easily maintained.
+# The calls to the translation services.
 # This is the only code to know about the Web calls and the structure of
 # the returned data.
 #
-# The former https://translate.google.com/m page now redirects to a
-# captcha (HTTP 429), so use the JSON interfaces.
-# Each of them is only reliable with one method: the first one is often
-# refused (429) for GET, the second one always for POST.
+# https://translate.google.com/m redirects to a captcha (HTTP 429), so use
+# the JSON interfaces. Each of them is only reliable with one method: the
+# first one is often refused (429) for GET, the second one always for POST.
 #
-
-
 last_fetch = 0          # Leave some time between two calls
 
 
@@ -291,8 +255,7 @@ def service_refused():
     return any(end > time.monotonic() for end in list(service_pause.values()))
 
 
-def PART_translate(enc_text, source, dest):
-    text = unquote(enc_text)
+def PART_translate(text, source, dest):
     services = [translate_gtx, translate_clients5, translate_mymemory]
     if CfgPlTr.deepl_key.getValue().strip():
         services.insert(0, translate_deepl)
@@ -314,17 +277,29 @@ def PART_translate(enc_text, source, dest):
 
 
 # ==================================================================
-# We need to split on ".<whitespace>" and "<whitespace>", whilst
-# remembering what the actual splitter was.
-# So create the text patterns once.
+# Split a text into parts that are not longer than limit when they are URL
+# encoded (the services refuse more than about 7600 characters).
+# The best place is the end of a line or a sentence, then the end of a
+# word. Some languages have no spaces, so split anywhere if there is none.
 #
-enc_wspace = ''
-enc_space = ''
-nenc_sep = ''
-for c in ([" ", "\n", "\t"]):   # Actually .<ws>
-    enc_wspace = enc_wspace + nenc_sep + r'\.' + quote(c)
-    enc_space = enc_space + nenc_sep + quote(c)
-    nenc_sep = '|'
+def split_text(text, limit=7000):
+    parts = []
+    while len(quote(text)) > limit:
+        size = 0
+        for (end, char) in enumerate(text):
+            size += len(quote(char))
+            if size > limit:
+                break
+        head = text[:end]
+        pos = max((head.rfind(mark) + len(mark) for mark in ("\n", ". ", "! ", "? ") if mark in head), default=0)
+        if pos < end // 2:      # Not there, or the part would be very short
+            pos = head.rfind(" ") + 1
+        if pos < end // 2:
+            pos = end
+        parts.append(text[:pos])
+        text = text[pos:]
+    return parts + [text]
+
 
 # Ends the result of DO_translation() if (a part of) the text could not be
 # translated.
@@ -333,99 +308,29 @@ failed_mark = "...unable to translate"
 
 
 # The routine to actually sort out the translation of the text.
-# This is NOT an object method, so that it can be called from "anywhere"
-# This routine expects to get normal ("raw") text and will return the
-# same.
-# So *it* knows about URL encoding, so that the callers do not need to.
-# It will split the incoming text (if necessary) into sub-texts of a
-# length that Google translate can handle, then stitch them back
-# together.
-# The code tries to do such splitting at sentence boundaries (.<ws>) or
-# failing that, at a word boundary (ws). If it can't do that it's
-# en error.
+# A long text is translated in parts, see split_text().
 #
-
-
 def DO_translation(text, source, dest):     # source, dest are langs
-    global enc_wspace, enc_space
-
-# It seems that this incoming text may contain some EIT CR/LF sequences
-# (see estring.cpp)
-# So convert these to newlines now - they can end up being translated
-# into other (displayed) characters
-# Add any others to this list as required...
+# The DVB control codes for a new line (see estring.cpp), they can end up
+# being translated into other (displayed) characters.
 #
-    for rpl in ("\xc2\x8a", "\xee\x82\x8a"):
+    for rpl in ("\x8a", "\ue08a"):
         text = text.replace(rpl, "\n")
 
-    if not text.strip():        # Nothing to translate
-        return ''
-
-    enc_text = quote(text)
-    enc_len = len(enc_text)
-    max = 7000              # Less than the actual ~7656 to 7707
-    nsplit = int(enc_len / max) + 1
-    bsize = int(enc_len / nsplit) - 10
-
-# We need to step along the string finding the longest match within the
-# limits that ends a sentence.  Or, if we can't find a sentence end, at
-# the end of a word.
-#
-    si = 0
-    ei = len(enc_text) - 1
-    togo = ei
-    check_end = True
     res = ''
-
-    while True:
-# The running endpos is the lesser of si+bsize and ei
+    for part in split_text(text.strip()):
+        core = part.strip()
+        if core:
+            (failed, newtext) = PART_translate(core, source, dest)
+            if failed:
+                return res + failed_mark
+# Keep the whitespace between the parts
 #
-        ri = ei
-        if ri > (si + bsize):
-            ri = si + bsize
-
-        if togo <= max:
-            this_encpart = enc_text[si:]
-            this_sep = ''
-            this_len = len(this_encpart)
-        else:
-            split_re1 = "(?:(.{1,%s})(%s))" % (bsize, enc_wspace)
-            split_re1 = re.compile(split_re1)
-            match = split_re1.search(enc_text, si, ri)
-            if match is None:
-                split_re2 = "(?:(.{1,%s})(%s))" % (bsize, enc_space)
-                split_re2 = re.compile(split_re2)
-                match = split_re2.search(enc_text, si, ri)
-            if match is None:
-                res += failed_mark
-                break
-            this_encpart = match.group(1)
-            this_sep = unquote(match.group(2))
-            this_len = len(this_encpart) + len(match.group(2))
-
-# Translate the sub-text
-#
-        (failed, this_part) = PART_translate(this_encpart, source, dest)
-        if failed:
-            res += failed_mark
-            break
-
-# Append the translated sub-text and the discovered separator
-#
-        res += this_part + this_sep
-        si += this_len
-        togo -= this_len
-        if togo <= 0:
-            break
-
-# Iff the remaining quoted length is less than twice bsize then lower
-# bsize, so we can't(?) end up with a very small final part.
-#
-        if check_end and (togo < bsize * 2):
-            bsize = int(bsize * 2.0 / 3.0)
-            check_end = False
-
+            start = part.index(core)
+            part = part[:start] + newtext.strip() + part[start + len(core):]
+        res += part
     return res.strip()
+
 
 # ==================================================================
 # Regular expressions to split off the [] or () properties from a
@@ -439,10 +344,6 @@ def DO_translation(text, source, dest):     # source, dest are langs
 # This will capture one whitespace from *after* the last prop, only if
 # there is one.
 #
-# Also the compiled expression for the patterns.
-#
-
-
 # Patterns for matching [...] and (...)
 # Interpolated into the working patterns using %s (so look out for them -
 # do not confuse them with \s!)
@@ -450,7 +351,6 @@ def DO_translation(text, source, dest):     # source, dest are langs
 sbk_prop = r'\[[^\]]*\]'     # Square brackets
 par_prop = r'\([^\)]*\)'     # Parentheses
 
-#
 begin_props = r"""
 ^\s*                        # Strip any leading whitespace
 (                           # Start all [] + () groups saving
@@ -491,9 +391,6 @@ end_matcher = re.compile(end_props, flags=re.X | re.S)
 #
 sepline = "**********"
 
-# The actual code to translate the title and description.
-#
-
 
 # Some descriptions (e.g. UK Freeview) may contain "properties" in [] at
 # the end.  And so [S,AD] (subtitles, audio-description) end up being
@@ -505,16 +402,14 @@ sepline = "**********"
 def split_props(descr):
 # Look for [ towards the beginning, to allow for an opening ()
     if '[' in descr[:12]:
-        res = begin_matcher.findall(descr)
-        if len(res) > 0:    # Only if findall succeeded
-            (prop, desc) = res[0]
-            return (prop, desc, '')
+        match = begin_matcher.match(descr)
+        if match:
+            return (match.group(1) + ' ', match.group(2), '')
 # Look for ] towards the end, to allow for UK ITV Sn Epn
-    elif ']' in descr[-12:]:
-        res = end_matcher.findall(descr)
-        if len(res) > 0:    # Only if findall succeeded
-            (desc, prop) = res[0]
-            return ('', desc, prop)
+    if ']' in descr[-12:]:
+        match = end_matcher.match(descr)
+        if match:
+            return ('', match.group(1), ' ' + match.group(2))
     return ('', descr.strip(), '')
 
 
@@ -578,7 +473,7 @@ def translate_batch(events, source, dest):
 # be messed up anyway, but no need to ensure it).
 #
         if dest not in rtol:
-            t_descr = begin + t_descr + end
+            t_descr = (begin + t_descr + end).strip()
         results.append((t_title, t_descr, True))
     return results
 
@@ -623,9 +518,7 @@ def cache_translation(uref, t_title, t_descr, start, duration):
     else:
         to = int(start + duration + 60 * config.epg.histminutes.getValue())
     if CfgPlTr.timeout_hr.getValue() > 0:
-        limit = int(time.time() + 3600 * CfgPlTr.timeout_hr.getValue())
-        if limit < to:
-            to = limit
+        to = min(to, int(time.time() + 3600 * CfgPlTr.timeout_hr.getValue()))
     if to <= time.time():   # A recording
         to = int(time.time() + 10800)
     AfCache.add(uref, (t_title, t_descr), abs_timeout=to)
@@ -837,14 +730,14 @@ def upcoming_events(name, dest, known):
 # is nothing to translate.
 #
 def list_event(item, name, dest):
-    title = (item[epg_T] or "").strip()  # noqa: F821
-    if not title or item[epg_B] is None:  # noqa: F821
+    title = (item[epg_T] or "").strip()
+    if not title or item[epg_B] is None:
         return None
-    uref = make_uref(item[epg_I], name, dest)  # noqa: F821
+    uref = make_uref(item[epg_I], name, dest)
     if AfCache.fetch(uref)[0] is not None:
         return None
-    descr = join_descr(item[epg_T], item[epg_S], item[epg_E]).strip()  # noqa: F821
-    return (uref, title, descr, item[epg_B], item[epg_D] or 0)  # noqa: F821
+    descr = join_descr(item[epg_T], item[epg_S], item[epg_E]).strip()
+    return (uref, title, descr, item[epg_B], item[epg_D] or 0)
 
 
 def infobar_ready(results):
@@ -868,10 +761,6 @@ CfgPlTr.destination.addNotifier(infobar_refresh, initial_call=False, immediate_f
 CfgPlTr.infobar.addNotifier(infobar_refresh, initial_call=False, immediate_feedback=False)
 
 
-# ==================================================================
-# We need to know where we are to find the files relative to this
-# script.
-#
 plugin_location = os.path.dirname(os.path.realpath(__file__))
 
 # -*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-
@@ -883,29 +772,7 @@ class TranslatorConfig(Setup):
     def __init__(self, session):
         # The language domain without a keyword: updatepot.sh searches the sources for its assignment.
         Setup.__init__(self, session, "TranslatorConfig", "Extensions/EPGTranslator", PluginLanguageDomain)
-        self.setTitle(_("EPG Translator Setup - ") + EPGTrans_vers)
-        CfgPlTr.timeout_hr.addNotifier(self.changeTimeout)
-
-    def keyCancel(self):
-        for x in self['config'].list:
-            x[1].cancel()
-        self.exit()
-
-    def closeRecursive(self):
-        self.keyCancel()
-
-    def keySave(self):
-        self.saveAll()
-        self.exit()
-
-    def exit(self):
-        self.session.openWithCallback(self.close, TranslatorMain, None)
-
-    def changeTimeout(self, configElement):
-        AfCache.change_timeout(configElement.value)
-
-    def __del__(self):
-        CfgPlTr.timeout_hr.removeNotifier(self.changeTimeout)
+        self.setTitle(_("EPG Translator Setup - ") + __version__)
 
 # -*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-
 
@@ -925,43 +792,28 @@ class TranslatorMain(Screen, HelpableScreen):
     helptext = {}
 
 # ==================================================================
-    def __init__(self, session, text):
+    def __init__(self, session):
         self.showsource = CfgPlTr.showsource.getValue()
-        if self.showsource == "yes":
-            size = MySD.tmyes
-        else:
-            size = MySD.tmno
-
-        self.dict = {'size': size, 'plug_loc': plugin_location}
-        self.skin = applySkinVars(MySD.TranslatorMain_skin, self.dict)
-        self.session = session
+        size = MySD.tmyes if self.showsource == "yes" else MySD.tmno
+        self.skin = MySD.TranslatorMain_skin.replace("{size}", size).replace("{plug_loc}", plugin_location)
         Screen.__init__(self, session)
         HelpableScreen.__init__(self)
 
-        self.text = text
         self.hideflag = True
-        self.refresh = False
         self.max = 1
-        self.count = 0
+        self.count = 0      # Position in self.list
         self.list = []
-        self.eventName = ''
+        self.event = None
 
         self['from_lang'] = Label('')
-        self['to_lang'] = Label('')
         self['timing'] = Label('')
         self['u_title'] = Label('')
         self['u_descr'] = ScrollLabel('')
-        self['l_title'] = Label('')
-        self['l_descr'] = ScrollLabel('')
+        if self.showsource == "yes":    # Else the upper texts use all of the screen
+            self['to_lang'] = Label('')
+            self['l_title'] = Label('')
+            self['l_descr'] = ScrollLabel('')
 
-        if self.showsource != "yes":
-            self['l_title'].hide()
-            self['l_descr'].hide()
-
-# 'showVirtualKeyboard' is actually the Text key.
-# Activated by including 'VirtualKeyboardActions' in the context list to
-# ActionMap.
-#
         AMbindings = {
          'ok': (self.get_text, _("Access text translator")),
          'cancel': (self.exit, _("Close plugin")),
@@ -980,22 +832,15 @@ class TranslatorMain(Screen, HelpableScreen):
 # NOT want to activate the service-changing keys, nor programme text
 # changes.
 # We also don't need to set-up a ServiceEventTracker for a recording, as
-# the even can't occur.
+# the event can't occur.
 # The playback state is also needed for getEPG(), so save it.
 # Do NOT use:
 #   self.session.nav.getCurrentlyPlayingServiceOrGroup().isPlayback()
 # as that isPlayback() is Vix-specific. So just replicate the code here.
 #
-        self.inPlayBack = "0:0:0:0:0:0:0:0:0" in self.My_Sref().toCompareString()
+        self.inPlayBack = self.session.nav.getCurrentService() is not None and "0:0:0:0:0:0:0:0:0" in self.My_Sref().toCompareString()
 
-# Add the channel name.
-        wintitle = _('EPG Translator')
-        try:
-            cur_serv = self.My_Sref().getServiceName()
-            wintitle += " - " + cur_serv
-        except Exception:
-            pass
-        self.setTitle(wintitle)
+        self.setServiceTitle()
 
         if not self.inPlayBack:  # We can add in service-change keys
             AMbindings.update({
@@ -1003,7 +848,7 @@ class TranslatorMain(Screen, HelpableScreen):
              'left': (self.leftUp, _("Previous EPG event")),
              'zapdown': (self.zapDown, _("Zap down")),
              'zapup': (self.zapUp, _("Zap up")),
-            }, description=_("EPG Translator Actions"))
+            })
 # Also add the event tracker for changing service for not-in-Playback
 # This means we can call getEPG() *after* the service changes, even
 # if there may be a user prompt related to timeshift.
@@ -1012,45 +857,33 @@ class TranslatorMain(Screen, HelpableScreen):
                   eventmap={iPlayableService.evTunedIn: self.__serviceTuned})
 
         self['actions'] = HelpableActionMap(self, ['EPGTranslatorActions'],
-             AMbindings, -1)
+             AMbindings, -1, description=_("EPG Translator Actions"))
         self.onLayoutFinish.append(self.onLayoutFinished)
         self.onClose.append(self.forget)
 
-# For newer skins...
-#
         self["key_blue"] = StaticText(_("Hide"))
         self["key_yellow"] = StaticText(_("Clear cache"))
         self["key_red"] = StaticText(_("Refresh EPG"))
         self["key_green"] = StaticText(_("Info"))
-# Should create Menu and Back buttons here and use them....
-# Also, can we fit in the OK button??? Move the clock somewhere else?
-#
         self["key_ok"] = StaticText(_('Text input'))
         self["key_back"] = StaticText(_('Toggle language'))
         self["key_menu"] = StaticText(_('MENU'))
 
+# ==================================================================
+# Show the names of the languages, and the first event.
+#
+    def onLayoutFinished(self):
+        if self.showsource == 'yes':
+            source = CfgPlTr.source.getValue()
+            self['from_lang'].setText(_("Original") if source == "auto" else get_lang(source))
+        self.showDestination()
+        self.getEPG()
 
 # ==================================================================
-# Set the current country flags as the screen displays
+# Show the name of the language of the translation.
 #
-
-    def onLayoutFinished(self):
-        source = CfgPlTr.source.getValue()
-        if source == "auto":
-            source = _("Original")
-        if self.showsource == 'yes':
-            self['from_lang'].setText(source)
-            dest_w = 'to_lang'
-        else:
-            dest_w = 'from_lang'
-        self[dest_w].setText(get_lang(curr_dest))
-
-# I think self.text is always None, but leave this here anyway.
-        if self.text is None:
-            self.getEPG()
-        else:
-            self.translateEPG(self.text, '')
-        return
+    def showDestination(self):
+        self['to_lang' if self.showsource == 'yes' else 'from_lang'].setText(get_lang(curr_dest))
 
 # ==================================================================
 # The screen is closed: ignore a translation that is still on its way.
@@ -1063,23 +896,24 @@ class TranslatorMain(Screen, HelpableScreen):
 # And update the channel name.
 #
     def __serviceTuned(self):
-        wintitle = _('EPG Translator')
-        try:
-            cur_serv = self.My_Sref().getServiceName()
-            wintitle += " - " + cur_serv
-        except Exception:
-            pass
-        self.setTitle(wintitle)
+        self.setServiceTitle()
         self.getEPG()
 
 # ==================================================================
-# Get the ServiceRef for the current object
+# Get the ServiceRef for the current object, an invalid one if there is none
 # We do this in several places
 #
     def My_Sref(self):
         service = self.session.nav.getCurrentService()
-        info = service.info()
-        return eServiceReference(info.getInfoString(iServiceInformation.sServiceref))
+        info = service and service.info()
+        return eServiceReference(info and info.getInfoString(iServiceInformation.sServiceref) or "")
+
+# ==================================================================
+# Show the channel name in the title.
+#
+    def setServiceTitle(self):
+        name = ServiceReference(self.My_Sref()).getServiceName()
+        self.setTitle(_('EPG Translator') + (" - " + name if name else ""))
 
 # ==================================================================
 # Bound to OK key. Request text (via a VirtualKeyBoard) to translate.
@@ -1095,18 +929,16 @@ class TranslatorMain(Screen, HelpableScreen):
         AfCache.save(cache_file)
         self.session.open(MessageBox, _('Cache cleared'), MessageBox.TYPE_INFO, close_on_any_key=True)
 
-# For both translate* calls we strip() any text we are given (consistency)
-
 # ==================================================================
 # Translate the text (entered via a VirtualKeyboard)
 # and display it
 #
     def translateText(self, text):
-        if not text or text == '':      # Don't translate nothing
+        text = (text or '').strip()
+        if not text:
             return
 
-        text = text.strip()
-        self.setTitle('Text Translator')
+        self.setTitle(_('Text Translator'))
 # Set the time field to something useful.
 # It is just a text label.
 #
@@ -1134,67 +966,44 @@ class TranslatorMain(Screen, HelpableScreen):
         else:
             self['u_title'].setText(t_title)
             self['u_descr'].setText(t_descr)
-            self['l_title'].setText("")
-            self['l_descr'].setText("")
 
 # ==================================================================
 # Translate the text of an EPG description
 # and display it
 #
     def translateEPG(self, title, descr):
-
-        if title is None:
-            title = ''
-        else:
-            title = title.strip()
-        if descr is None:
-            descr = ''
-        else:
-            descr = descr.strip()
-        if (title == '') and (descr == ''):  # No EPG for this channel
+        title = (title or '').strip()
+        descr = (descr or '').strip()
+        if not title and not descr:     # No EPG for this channel
             self.wanted = None
             self['timing'].setText('')
             self.showTexts('', '', '', _("Press red button to refresh EPG"))
             return
 
-# We might not have set epg_B for a recording, so this will drop to the
-# exception. Also, add begin/duration spacing newlines here, so there
-# are none if we hit the exception.
-#
-        try:
-            begin = time.strftime("%a %Y-%m-%d %H:%M", time.localtime(int(self.event[epg_B])))  # noqa: F821
-        except Exception:
-            begin = ''
-        if self.event[epg_D] > 0:  # noqa: F821
-            plen = (int(self.event[epg_D]) / 60)    # mins  # noqa: F821
-            if plen >= 60:
-                hr = int(plen / 60)
-                plen -= 60 * hr
-                duration = "%dh %dm" % (hr, plen)
-            else:
-                duration = "%dm" % (plen)
-        else:
-            duration = ''
+# There might be no epg_B for a recording.
 # begin + duration is always shown untranslated in its own field
 #
-        self['timing'].setText(begin + " - " + duration)
+        begin = duration = ''
+        if self.event[epg_B]:
+            begin = time.strftime("%a %Y-%m-%d %H:%M", time.localtime(self.event[epg_B]))
+        if self.event[epg_D]:
+            (hours, minutes) = divmod(self.event[epg_D] // 60, 60)
+            duration = "%dh %dm" % (hours, minutes) if hours else "%dm" % minutes
+        self['timing'].setText(" - ".join(text for text in (begin, duration) if text))
 
 # Check whether we already have the translation.
 #
 # If we are playing back a recording we'll have set epg_I to its path
 # file_info and epg_N to the title, or "Recording"
 #
-        self.wanted = uref = make_uref(self.event[epg_I], self.event[epg_N])  # noqa: F821
+        self.wanted = uref = make_uref(self.event[epg_I], self.event[epg_N])
         (t_title, t_descr) = AfCache.fetch(uref)
         if t_descr is not None:
             self.showTexts(title, descr, t_title, t_descr)
             self.prefetch()
             return
 
-        try:
-            start = self.event[epg_PB]
-        except Exception:
-            start = self.event[epg_B]  # noqa: F821
+        start = self.event[epg_PB if len(self.event) > epg_PB else epg_B]
 
         def ready(results):
             if self.wanted == uref:
@@ -1205,7 +1014,7 @@ class TranslatorMain(Screen, HelpableScreen):
 
         self.original = (title, descr)
         self.showTexts(title, descr, _("Translating..."), '')
-        translate_events(id(self), [(uref, title, descr, start, self.event[epg_D])], curr_dest, ready)  # noqa: F821
+        translate_events(id(self), [(uref, title, descr, start, self.event[epg_D])], curr_dest, ready)
 
 # ==================================================================
 # Translate the next events in advance, all of them in one call.
@@ -1213,9 +1022,9 @@ class TranslatorMain(Screen, HelpableScreen):
 #
     def prefetch(self):
         items = self.list[self.count + 1:self.count + 1 + CfgPlTr.prefetch.getValue()]
-        if not items or service_refused() or not list_event(items[0], items[0][epg_N], curr_dest):  # noqa: F821
+        if not items or service_refused() or not list_event(items[0], items[0][epg_N], curr_dest):
             return
-        events = [list_event(item, item[epg_N], curr_dest) for item in items]  # noqa: F821
+        events = [list_event(item, item[epg_N], curr_dest) for item in items]
 
         def ready(results):
 # The user may have moved on to one of these events in the meantime.
@@ -1241,83 +1050,57 @@ class TranslatorMain(Screen, HelpableScreen):
 # But some fields are still valid/consistent for an individual recording.
 #
         if self.inPlayBack:
-            ssn = self.session.nav
-            service = ssn.getCurrentService()
-            info = service.info()
-            curEvent = info.getEvent(0)     # 0 == NOW, 1 == NEXT
+            service = self.session.nav.getCurrentService()
+            info = service and service.info()
+            curEvent = info and info.getEvent(0)     # 0 == NOW, 1 == NEXT
 
 # A downloaded file (from iPlayer - any mp4?) appears to have no
 # curEvent, so cater for this.
-# Set some default fields in case we fail for any reason...
 #
             eventID = None
             short = ""
-            extended = "Description unavailable"
-            ename = "Unknown title"
-            Servname = "Recording"
+            extended = _("Description unavailable")
+            ename = _("Unknown title")
+            Servname = _("Recording")
             dur = 0
             rec_began = None
             play_began = None
             if curEvent:
-                try:
-                    eventID = curEvent.getEventId()
-                except Exception:
-                    pass
-                try:
-                    short = curEvent.getShortDescription()
-                except Exception:
-                    pass
-                try:
-                    extended = curEvent.getExtendedDescription()
-                except Exception:
-                    pass
-                try:
-                    ename = curEvent.getEventName()
-                except Exception:
-                    pass
-                Servname = ename
-                try:
-                    dur = curEvent.getDuration()
-                except Exception:
-                    pass
+                eventID = curEvent.getEventId()
+                short = curEvent.getShortDescription()
+                extended = curEvent.getExtendedDescription()
+                ename = Servname = curEvent.getEventName()
+                dur = curEvent.getDuration()
+                rec_began = curEvent.getBeginTime()
 # Approximate start time of playback
 # The getPlayPosition is in units of 1/90000s
 # BUT a playback has TWO start times.
 #   The start of the original recording (-> epg_B)
-#   The start of the playback (needed for cacheing timeout)
+#   The start of the playback (needed for caching timeout)
 #
-                try:
-                    seek = service.seek()
-                    secs_in = seek.getPlayPosition()[1] / 90000
-                    play_began = int(time.time() - secs_in)
-                except Exception:
-                    pass
-                try:
-                    rec_began = curEvent.getBeginTime()
-                except Exception:
-                    pass
+                seek = service.seek()
+                (error, position) = seek.getPlayPosition() if seek else (True, 0)
+                if not error:
+                    play_began = int(time.time() - position / 90000)
 
             if eventID is None:
 # Generate another unique ID instead.
                 try:
-                    path = ssn.getCurrentlyPlayingServiceOrGroup().getPath()
-                    finfo = os.stat(path)
+                    finfo = os.stat(self.session.nav.getCurrentlyPlayingServiceOrGroup().getPath())
                     eventID = str(finfo.st_dev) + ":" + str(finfo.st_ino)
-                except Exception:
+                except (OSError, AttributeError):
                     eventID = str(int(time.time()))
 
-# Create a list of the correct size with all elements None
-#
-            pbinfo = [None] * (len(EPG_OPTIONS) - 1)    # Ignoring X
-            pbinfo[epg_I] = eventID  # noqa: F821
-            pbinfo[epg_S] = short  # noqa: F821
-            pbinfo[epg_E] = extended  # noqa: F821
-            pbinfo[epg_T] = ename  # noqa: F821
-            pbinfo[epg_N] = Servname  # noqa: F821
-            pbinfo[epg_D] = dur  # noqa: F821
-            pbinfo[epg_B] = rec_began  # noqa: F821
+            pbinfo = [None] * 7
+            pbinfo[epg_I] = eventID
+            pbinfo[epg_S] = short
+            pbinfo[epg_E] = extended
+            pbinfo[epg_T] = ename
+            pbinfo[epg_N] = Servname
+            pbinfo[epg_D] = dur
+            pbinfo[epg_B] = rec_began
             if play_began is not None:
-                pbinfo.append(play_began)   # epg_PB - and extra
+                pbinfo.append(play_began)   # epg_PB
             self.list = [tuple(pbinfo)]
         else:
 # We'll get the same EPG (for the current channel) as would be displayed
@@ -1329,72 +1112,60 @@ class TranslatorMain(Screen, HelpableScreen):
             epg_extent = 1440 * 14    # Get up to 14 days from now (minutes)
             test = [EPG_OPTIONS, (self.My_Sref().toCompareString(), 0, epg_base, epg_extent)]
             epgcache = eEPGCache.getInstance()
-            self.list = epgcache.lookupEvent(test)
-            self.max = len(self.list)
+            self.list = epgcache.lookupEvent(test) or []
+            self.max = max(1, len(self.list))
 # Update the starting point to the currently running service, which will be
 # the last one before one with a future starting time
 #
-            for i in list(range(1, len(self.list))):
-                if self.list[i][epg_B] > t_now:  # noqa: F821
+            for i in range(1, len(self.list)):
+                if self.list[i][epg_B] > t_now:
                     break
                 self.count = i
 # Get the display going...
         self.showEPG()
-        return
 
 # ==================================================================
 # Get the text and translate it for display
 #
     def showEPG(self):
-        try:
+        if self.list:
             self.event = self.list[self.count]
-            title = self.event[epg_T]  # noqa: F821
-            short = self.event[epg_S]  # noqa: F821
-            extended = self.event[epg_E]  # noqa: F821
-            self.refresh = False
-        except Exception:
-            title = ''
-            short = ''
-            extended = ''
-            self.refresh = True
-
-        self.translateEPG(title, join_descr(title, short, extended))
+            (title, short, extended) = (self.event[i] for i in (epg_T, epg_S, epg_E))
+            self.translateEPG(title, join_descr(title, short, extended))
+        else:
+            self.translateEPG('', '')
 
 # ==================================================================
     def leftUp(self):
-        self.count -= 1
-# Don't wrap....
-        if self.count == -1:
-            self.count = 0
+        self.count = max(self.count - 1, 0)     # Don't wrap
         self.showEPG()
 
 # ==================================================================
     def rightDown(self):
-        self.count += 1
-# Don't wrap....
-        if self.count == self.max:
-            self.count = self.max - 1
+        self.count = min(self.count + 1, self.max - 1)
         self.showEPG()
 
 # ==================================================================
     def up(self):
         self['u_descr'].pageUp()
-        self['l_descr'].pageUp()
+        if 'l_descr' in self:
+            self['l_descr'].pageUp()
 
 # ==================================================================
     def down(self):
         self['u_descr'].pageDown()
-        self['l_descr'].pageDown()
+        if 'l_descr' in self:
+            self['l_descr'].pageDown()
 
 # ==================================================================
     def zapUp(self):
-        if InfoBar and InfoBar.instance:
-            InfoBar.zapUp(InfoBar.instance)
+        if InfoBar.instance:
+            InfoBar.instance.zapUp()
 
 # ==================================================================
     def zapDown(self):
-        if InfoBar and InfoBar.instance:
-            InfoBar.zapDown(InfoBar.instance)
+        if InfoBar.instance:
+            InfoBar.instance.zapDown()
 
 # ==================================================================
     def showInfo(self):
@@ -1429,41 +1200,31 @@ Back: Toggle primary/alternate language""")
 
     def openInfo(self, text):
         if getattr(self, "execing", False):     # Not closed or below another screen by now
-            text = _("EPG Translator version: ") + EPGTrans_vers + "\n\n" + text
+            text = _("EPG Translator version: ") + __version__ + "\n\n" + text
             self.session.open(MessageBox, text, MessageBox.TYPE_INFO, close_on_any_key=True)
 
 # ==================================================================
     def toggle_trans(self):
-
-        global curr_dest
-        if curr_dest == CfgPlTr.destination.getValue():
-            curr_dest = CfgPlTr.alternate.getValue()
-        else:
-            curr_dest = CfgPlTr.destination.getValue()
-        if self.showsource == 'yes':
-            dest_w = 'to_lang'
-        else:
-            dest_w = 'from_lang'
-        self[dest_w].setText(get_lang(curr_dest))
+        toggle_dest()
+        self.showDestination()
         self.showEPG()
 
 # ==================================================================
     def config(self):
-        self.session.openWithCallback(self.exit, TranslatorConfig)
+        self.session.openWithCallback(self.configClosed, TranslatorConfig)
+
+# The settings change the layout, so open the screen again.
+#
+    def configClosed(self, *retval):
+        self.exit(reopen=True)
 
 # ==================================================================
     def hideScreen(self):
         try:
             with open('/proc/stb/video/alpha', 'w') as f:
-                count = 40
-                while count >= 0:
-                    if self.hideflag:
-                        wv = count      # 40 -> 0
-                    else:
-                        wv = 40 - count  # 0 -> 40
-                    f.write('%i' % (config.av.osd_alpha.getValue() * wv / 40))
+                for step in range(41):
+                    f.write('%i' % (config.av.osd_alpha.getValue() * (40 - step if self.hideflag else step) / 40))
                     f.flush()               # So it does something
-                    count -= 1
         except (OSError, AttributeError, KeyError):  # No alpha control on this box/image
             if self.hideflag:
                 self.hide()
@@ -1472,14 +1233,14 @@ Back: Toggle primary/alternate language""")
         self.hideflag = not self.hideflag
 
 # ==================================================================
-    def exit(self):
+    def exit(self, reopen=False):
         if self.hideflag is False:
             try:
                 with open('/proc/stb/video/alpha', 'w') as f:
                     f.write('%i' % config.av.osd_alpha.getValue())
             except (OSError, AttributeError, KeyError):
                 pass
-        self.close()
+        self.close(reopen)
 
 # -*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-
 # Code to link into EventView windows to allow them to be translated by
@@ -1520,11 +1281,7 @@ def EPGTr_forget(self):
 
 
 def EPGTr_ToggleView(self):
-    global curr_dest
-    if curr_dest == CfgPlTr.destination.getValue():
-        curr_dest = CfgPlTr.alternate.getValue()
-    else:
-        curr_dest = CfgPlTr.destination.getValue()
+    toggle_dest()
     self.setEvent(self.event)
 
 # ==================================================================
@@ -1534,7 +1291,6 @@ def EPGTr_ToggleView(self):
 
 
 def My_setEvent(self, event):
-    global orig_EVB_setEvent
 
 # First, call the original code
 #
@@ -1630,8 +1386,6 @@ def show_in_EventView(self, t_title, t_descr):
 
 
 def My_EVB__init__(self, *args, **kwargs):
-    global orig_EVB__init__
-
 # First, call the original code
 #
     orig_EVB__init__(self, *args, **kwargs)
@@ -1640,11 +1394,9 @@ def My_EVB__init__(self, *args, **kwargs):
 # We create our own ActionMap. The VirtualKeyboardActions contexts only
 # defines a Text key (convenient!) and calls it "showVirtualKeyboard".
 #
-    which = "EPGTrans"
-    self[which] = ActionMap(["EventViewActions"], {
+    self["EPGTrans"] = ActionMap(["EventViewActions"], {
         "text": self.EPGTr_ToggleMode,
         "back": self.EPGTr_ToggleView})
-    self[which].setEnabled(True)
     self["key_text"] = StaticText(_("Toggle translation"))
     self["key_back"] = StaticText(_("Toggle language"))
 
@@ -1713,8 +1465,11 @@ def autostart(reason, **kwargs):
 # Where the Plugin starts when invoked via Plugins
 #
 def main(session, **kwargs):
-    session.open(TranslatorMain, None)
-    return
+    def closed(reopen=False):
+        if reopen:
+            session.openWithCallback(closed, TranslatorMain)
+
+    closed(True)
 
 # ==================================================================
 

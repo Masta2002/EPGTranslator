@@ -46,14 +46,14 @@ class MySkinData:
             <widget render="Label" source="global.CurrentTime" position="10,90" size="250,75" font="Regular;36" foregroundColor="yellow" halign="center" valign="center" transparent="1" zPosition="1">
                 <convert type="ClockToText">Format:%H:%M:%S</convert>
             </widget>
-            <widget name="timing" position="318,90" size="1200,50" foregroundColor="orange" font="Bold;36" halign="left" zPosition="1" />
+            <widget name="timing" position="318,90" size="1167,50" foregroundColor="orange" font="Bold;36" halign="left" zPosition="1" />
 
             <widget name="from_lang" position="15,200" size="288,250" font="Regular;44" foregroundColor="blue" valign="top" zPosition="2" />
-            <widget name="u_title" position="318,140" size="1200,100" font="Regular;36" zPosition="2" />
-            <widget name="u_descr" position="318,240" size="1200,{size}" font="Regular;36" zPosition="2" />
-            <widget name="to_lang" position="15,590"  size="288,250" font="Regular;44" foregroundColor="blue" valign="top" zPosition="1" />
-            <widget name="l_title" position="318,530" size="1200,100" font="Regular;36" zPosition="1" />
-            <widget name="l_descr" position="318,630" size="1200,290" font="Regular;36" zPosition="1" />
+            <widget name="u_title" position="318,140" size="1167,100" font="Regular;36" zPosition="2" />
+            <widget name="u_descr" position="318,240" size="1167,{size}" font="Regular;36" zPosition="2" />
+            <widget name="to_lang" conditional="to_lang" position="15,590"  size="288,250" font="Regular;44" foregroundColor="blue" valign="top" zPosition="1" />
+            <widget name="l_title" conditional="l_title" position="318,530" size="1167,100" font="Regular;36" zPosition="1" />
+            <widget name="l_descr" conditional="l_descr" position="318,630" size="1167,290" font="Regular;36" zPosition="1" />
         </screen>
         """
     tmyes = "290"

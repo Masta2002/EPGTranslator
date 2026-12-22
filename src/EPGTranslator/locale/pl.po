@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:47+0100\n"
+"POT-Creation-Date: 2026-12-22 12:13+0100\n"
 "PO-Revision-Date: 2021-02-21 19:36+0000\n"
 "Last-Translator: Pololoko111\n"
 "Language-Team: none\n"
@@ -82,6 +82,12 @@ msgstr "Czeski"
 msgid "Danish"
 msgstr "Duński"
 
+msgid "DeepL API key:"
+msgstr ""
+
+msgid "Description unavailable"
+msgstr ""
+
 msgid "Destination Language:"
 msgstr "Język Docelowy:"
 
@@ -154,6 +160,18 @@ msgstr "Indonezyjski"
 msgid "Info"
 msgstr ""
 
+msgid ""
+"Inside Plugin:\n"
+"Left <-> Right : <-> +- EPG Event\n"
+"Ok : enter text to translate\n"
+"Bouquet : +- Zap\n"
+"Menu : Setup\n"
+"Blue: Hide screen\n"
+"Yellow: Clear cache\n"
+"Red: Refresh EPG\n"
+"Back: Toggle primary/alternate language"
+msgstr ""
+
 msgid "Irish"
 msgstr "Irlandzki"
 
@@ -190,6 +208,9 @@ msgstr "Nie"
 msgid "Norwegian"
 msgstr "Norweski"
 
+msgid "Number of the following programs that are translated together with the current one, so that they are shown at once. Select '0' to translate only what is shown."
+msgstr ""
+
 msgid "On-line translation"
 msgstr ""
 
@@ -205,7 +226,16 @@ msgstr "Polski"
 msgid "Portuguese"
 msgstr "Portugalski"
 
+msgid "Press red button to refresh EPG"
+msgstr ""
+
 msgid "Previous EPG event"
+msgstr ""
+
+msgid "Programs translated in advance:"
+msgstr ""
+
+msgid "Recording"
 msgstr ""
 
 msgid "Refresh EPG"
@@ -240,6 +270,9 @@ msgstr "Pokaż źródło EPG:"
 msgid "Show plugin info"
 msgstr ""
 
+msgid "Show the translated titles of the current and the next program in the infobar. Not every skin uses them everywhere, and posters may not be found for a translated title."
+msgstr ""
+
 msgid "Show traceback in errors:"
 msgstr "Pokaż dane śledzenia w błędach:"
 
@@ -261,6 +294,9 @@ msgstr "Suahili"
 msgid "Swedish"
 msgstr "Szwedzki"
 
+msgid "Text Translator"
+msgstr ""
+
 msgid "Text Translator:"
 msgstr ""
 
@@ -280,9 +316,15 @@ msgstr "Język Źródłowy:"
 msgid "Toggle translation"
 msgstr ""
 
+msgid "Translate Now/Next in the infobar:"
+msgstr ""
+
 #, fuzzy
 msgid "Translate your EPG"
 msgstr "Przetłumacz tekst"
+
+msgid "Translating..."
+msgstr ""
 
 #, fuzzy
 msgid "Translation error"
@@ -297,6 +339,9 @@ msgstr "Turecki"
 msgid "Ukrainian"
 msgstr "Ukraiński"
 
+msgid "Unknown title"
+msgstr ""
+
 msgid "Urdu"
 msgstr "Urdu"
 
@@ -307,6 +352,9 @@ msgid "Welsh"
 msgstr "Walijski"
 
 msgid "When an EventView window is opened, start with the translated text."
+msgstr ""
+
+msgid "With the key of a DeepL account the texts are translated by DeepL. Google is used without a key, and if DeepL does not work or does not support the language."
 msgstr ""
 
 msgid "Yes"

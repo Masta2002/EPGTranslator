@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:47+0100\n"
+"POT-Creation-Date: 2026-12-22 12:13+0100\n"
 "PO-Revision-Date: 2025-07-09 17:02+0300\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: Orlandox\n"
@@ -80,6 +80,12 @@ msgstr "Tšekki"
 msgid "Danish"
 msgstr "Tanska"
 
+msgid "DeepL API key:"
+msgstr ""
+
+msgid "Description unavailable"
+msgstr ""
+
 msgid "Destination Language:"
 msgstr "Kohteen kieli:"
 
@@ -152,6 +158,18 @@ msgstr "Indonesia"
 msgid "Info"
 msgstr "Tiedot"
 
+msgid ""
+"Inside Plugin:\n"
+"Left <-> Right : <-> +- EPG Event\n"
+"Ok : enter text to translate\n"
+"Bouquet : +- Zap\n"
+"Menu : Setup\n"
+"Blue: Hide screen\n"
+"Yellow: Clear cache\n"
+"Red: Refresh EPG\n"
+"Back: Toggle primary/alternate language"
+msgstr ""
+
 msgid "Irish"
 msgstr "Irlanti"
 
@@ -188,6 +206,9 @@ msgstr "Ei"
 msgid "Norwegian"
 msgstr "Norja"
 
+msgid "Number of the following programs that are translated together with the current one, so that they are shown at once. Select '0' to translate only what is shown."
+msgstr ""
+
 msgid "On-line translation"
 msgstr "Online-käännös"
 
@@ -203,8 +224,17 @@ msgstr "Puola"
 msgid "Portuguese"
 msgstr "Portugali"
 
+msgid "Press red button to refresh EPG"
+msgstr ""
+
 msgid "Previous EPG event"
 msgstr "Edellinen ohjelma EPG:ssa"
+
+msgid "Programs translated in advance:"
+msgstr ""
+
+msgid "Recording"
+msgstr ""
 
 msgid "Refresh EPG"
 msgstr "Virkistä EPG"
@@ -236,6 +266,9 @@ msgstr "Näytä lähdetekstin EPG:"
 msgid "Show plugin info"
 msgstr "Näytä lisäosan tiedot"
 
+msgid "Show the translated titles of the current and the next program in the infobar. Not every skin uses them everywhere, and posters may not be found for a translated title."
+msgstr ""
+
 msgid "Show traceback in errors:"
 msgstr "Näytä jäljitys virheissä:"
 
@@ -257,6 +290,9 @@ msgstr "Swahili"
 msgid "Swedish"
 msgstr "Ruotsi"
 
+msgid "Text Translator"
+msgstr ""
+
 msgid "Text Translator:"
 msgstr "Tekstin kääntäjä:"
 
@@ -275,8 +311,14 @@ msgstr "Vaihda kieli"
 msgid "Toggle translation"
 msgstr "Vaihda käännös"
 
+msgid "Translate Now/Next in the infobar:"
+msgstr ""
+
 msgid "Translate your EPG"
 msgstr "Käännä EPG:n kieli"
+
+msgid "Translating..."
+msgstr ""
 
 msgid "Translation error"
 msgstr "Käännösvirhe"
@@ -290,6 +332,9 @@ msgstr "Turkki"
 msgid "Ukrainian"
 msgstr "Ukraina"
 
+msgid "Unknown title"
+msgstr ""
+
 msgid "Urdu"
 msgstr "Urdu"
 
@@ -301,6 +346,9 @@ msgstr "Wales"
 
 msgid "When an EventView window is opened, start with the translated text."
 msgstr "Kun ohjelmanäkymä avataan, aloita käännetyllä tekstillä."
+
+msgid "With the key of a DeepL account the texts are translated by DeepL. Google is used without a key, and if DeepL does not work or does not support the language."
+msgstr ""
 
 msgid "Yes"
 msgstr "Kyllä"

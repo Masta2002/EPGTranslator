@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:47+0100\n"
+"POT-Creation-Date: 2026-12-22 12:13+0100\n"
 "PO-Revision-Date: 2021-02-17 00:23+0000\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -18,295 +18,352 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 msgid "Access plugin setup"
-msgstr ""
+msgstr "Plugin-Einstellungen öffnen"
 
 msgid "Access text translator"
-msgstr ""
+msgstr "Text zum Übersetzen eingeben"
 
 msgid "Afrikaans"
-msgstr ""
+msgstr "Afrikaans"
 
 msgid "Albanian"
-msgstr ""
+msgstr "Albanisch"
 
 msgid "Alternate Language:"
-msgstr ""
+msgstr "Alternative Sprache:"
 
 msgid "Alternative language the source text can be translated into."
-msgstr ""
+msgstr "Zweite Sprache, in die der Ausgangstext übersetzt werden kann."
 
 msgid "Arabic"
-msgstr ""
+msgstr "Arabisch"
 
 msgid "Azerbaijani"
-msgstr ""
+msgstr "Aserbaidschanisch"
 
 msgid "Basque"
-msgstr ""
+msgstr "Baskisch"
 
 msgid "Belarusian"
-msgstr ""
+msgstr "Belarussisch"
 
 msgid "Bosnian"
-msgstr ""
+msgstr "Bosnisch"
 
 msgid "Bulgarian"
-msgstr ""
+msgstr "Bulgarisch"
 
 msgid "Cache cleared"
-msgstr ""
+msgstr "Cache geleert"
 
 msgid "Cache timeout hours (0 == while valid):"
-msgstr ""
+msgstr "Cache-Dauer in Stunden (0 = solange gültig):"
 
 msgid "Catalan"
-msgstr ""
+msgstr "Katalanisch"
 
 msgid "Cebuano"
-msgstr ""
+msgstr "Cebuano"
 
 msgid "Clear cache"
-msgstr ""
+msgstr "Cache leeren"
 
 msgid "Close plugin"
-msgstr ""
+msgstr "Plugin schließen"
 
 msgid "Croatian"
-msgstr ""
+msgstr "Kroatisch"
 
 msgid "Czech"
-msgstr ""
+msgstr "Tschechisch"
 
 msgid "Danish"
-msgstr ""
+msgstr "Dänisch"
+
+msgid "DeepL API key:"
+msgstr "DeepL-API-Schlüssel:"
+
+msgid "Description unavailable"
+msgstr "Keine Beschreibung verfügbar"
 
 msgid "Destination Language:"
-msgstr ""
+msgstr "Zielsprache:"
 
 msgid "Detect Language"
-msgstr ""
+msgstr "Sprache erkennen"
 
 msgid "Dutch"
-msgstr ""
+msgstr "Niederländisch"
 
 msgid "EPG Translator"
-msgstr ""
+msgstr "EPG-Übersetzer"
 
 msgid "EPG Translator Actions"
-msgstr ""
+msgstr "EPG-Übersetzer-Aktionen"
 
 msgid "EPG Translator Setup"
-msgstr ""
+msgstr "EPG-Übersetzer - Einstellungen"
 
 msgid "EPG Translator Setup - "
-msgstr ""
+msgstr "EPG-Übersetzer - "
 
 msgid "EPG Translator version: "
-msgstr ""
+msgstr "EPG-Übersetzer Version: "
 
 msgid "English"
-msgstr ""
+msgstr "Englisch"
 
 msgid "Estonian"
-msgstr ""
+msgstr "Estnisch"
 
 msgid "EventViews open translated:"
-msgstr ""
+msgstr "Sendungsdetails übersetzt öffnen:"
 
 msgid "Filipino"
-msgstr ""
+msgstr "Filipino"
 
 msgid "Finnish"
-msgstr ""
+msgstr "Finnisch"
 
 msgid "French"
-msgstr ""
+msgstr "Französisch"
 
 msgid "Galician"
-msgstr ""
+msgstr "Galicisch"
 
 msgid "German"
-msgstr ""
+msgstr "Deutsch"
 
 msgid "Greek"
-msgstr ""
+msgstr "Griechisch"
 
 msgid "Haitian Creole"
-msgstr ""
+msgstr "Haitianisches Kreol"
 
 msgid "Hide"
-msgstr ""
+msgstr "Ausblenden"
 
 msgid "Hide screen"
-msgstr ""
+msgstr "Fenster ausblenden"
 
 msgid "Hungarian"
-msgstr ""
+msgstr "Ungarisch"
 
 msgid "Icelandic"
-msgstr ""
+msgstr "Isländisch"
 
 msgid "Indonesian"
-msgstr ""
+msgstr "Indonesisch"
 
 msgid "Info"
+msgstr "Info"
+
+msgid ""
+"Inside Plugin:\n"
+"Left <-> Right : <-> +- EPG Event\n"
+"Ok : enter text to translate\n"
+"Bouquet : +- Zap\n"
+"Menu : Setup\n"
+"Blue: Hide screen\n"
+"Yellow: Clear cache\n"
+"Red: Refresh EPG\n"
+"Back: Toggle primary/alternate language"
 msgstr ""
+"Im Plugin:\n"
+"Links <-> Rechts: Vorherige/nächste EPG-Sendung\n"
+"OK: Text zum Übersetzen eingeben\n"
+"Bouquet +/-: Sender wechseln\n"
+"Menü: Einstellungen\n"
+"Blau: Fenster ausblenden\n"
+"Gelb: Cache leeren\n"
+"Rot: EPG aktualisieren\n"
+"Zurück: Zwischen Zielsprache und alternativer Sprache wechseln"
 
 msgid "Irish"
-msgstr ""
+msgstr "Irisch"
 
 msgid "Italian"
-msgstr ""
+msgstr "Italienisch"
 
 msgid "Javanese"
-msgstr ""
+msgstr "Javanisch"
 
 msgid "Latvian"
-msgstr ""
+msgstr "Lettisch"
 
 msgid "Lithuanian"
-msgstr ""
+msgstr "Litauisch"
 
 msgid "MENU"
-msgstr ""
+msgstr "MENÜ"
 
 msgid "Macedonian"
-msgstr ""
+msgstr "Mazedonisch"
 
 msgid "Malay"
-msgstr ""
+msgstr "Malaiisch"
 
 msgid "Maltese"
-msgstr ""
+msgstr "Maltesisch"
 
 msgid "Next EPG event"
-msgstr ""
+msgstr "Nächste EPG-Sendung"
 
 msgid "No"
-msgstr ""
+msgstr "Nein"
 
 msgid "Norwegian"
-msgstr ""
+msgstr "Norwegisch"
+
+msgid "Number of the following programs that are translated together with the current one, so that they are shown at once. Select '0' to translate only what is shown."
+msgstr "Anzahl der folgenden Sendungen, die zusammen mit der aktuellen übersetzt werden, damit sie sofort angezeigt werden. Bei '0' wird nur übersetzt, was angezeigt wird."
 
 msgid "On-line translation"
-msgstr ""
+msgstr "Online-Übersetzung"
 
 msgid "Original"
-msgstr ""
+msgstr "Original"
 
 msgid "Persian"
-msgstr ""
+msgstr "Persisch"
 
 msgid "Polish"
-msgstr ""
+msgstr "Polnisch"
 
 msgid "Portuguese"
-msgstr ""
+msgstr "Portugiesisch"
+
+msgid "Press red button to refresh EPG"
+msgstr "Keine EPG-Daten. Rote Taste drücken, um das EPG zu aktualisieren."
 
 msgid "Previous EPG event"
-msgstr ""
+msgstr "Vorherige EPG-Sendung"
+
+msgid "Programs translated in advance:"
+msgstr "Im Voraus übersetzte Sendungen:"
+
+msgid "Recording"
+msgstr "Aufnahme"
 
 msgid "Refresh EPG"
-msgstr ""
+msgstr "EPG aktualisieren"
 
 msgid "Romanian"
-msgstr ""
+msgstr "Rumänisch"
 
 msgid "Russian"
-msgstr ""
+msgstr "Russisch"
 
 msgid "Scroll translated text down"
-msgstr ""
+msgstr "Übersetzten Text nach unten blättern"
 
 msgid "Scroll translated text up"
-msgstr ""
+msgstr "Übersetzten Text nach oben blättern"
 
 msgid "Select the source language to be translated, or select 'Detect Language' and the translator will attempt to automatically detect the source language."
-msgstr ""
+msgstr "Ausgangssprache auswählen, aus der übersetzt wird. Mit 'Sprache erkennen' versucht der Übersetzer, die Ausgangssprache automatisch zu erkennen."
 
 msgid "Select this option to show the source text as well as the translated text in EPG Translator main screen show."
-msgstr ""
+msgstr "Zeigt im Hauptfenster des EPG-Übersetzers neben der Übersetzung auch den Originaltext an."
 
 msgid "Serbian"
-msgstr ""
+msgstr "Serbisch"
 
 msgid "Show Source EPG:"
-msgstr ""
+msgstr "Original-EPG anzeigen:"
 
 msgid "Show plugin info"
-msgstr ""
+msgstr "Plugin-Info anzeigen"
+
+msgid "Show the translated titles of the current and the next program in the infobar. Not every skin uses them everywhere, and posters may not be found for a translated title."
+msgstr "Zeigt in der Infobar die übersetzten Titel der aktuellen und der nächsten Sendung. Nicht jeder Skin verwendet sie überall, und zu einem übersetzten Titel werden eventuell keine Poster gefunden."
 
 msgid "Show traceback in errors:"
-msgstr ""
+msgstr "Traceback bei Fehlern ausgeben:"
 
 msgid "Slovak"
-msgstr ""
+msgstr "Slowakisch"
 
 msgid "Slovenian"
-msgstr ""
+msgstr "Slowenisch"
 
 msgid "Source Language:"
-msgstr ""
+msgstr "Ausgangssprache:"
 
 msgid "Spanish"
-msgstr ""
+msgstr "Spanisch"
 
 msgid "Swahili"
-msgstr ""
+msgstr "Suaheli"
 
 msgid "Swedish"
-msgstr ""
+msgstr "Schwedisch"
+
+msgid "Text Translator"
+msgstr "Textübersetzer"
 
 msgid "Text Translator:"
-msgstr ""
+msgstr "Textübersetzer:"
 
 msgid "Text input"
-msgstr ""
+msgstr "Texteingabe"
 
 msgid "This is a development feature. On a translation failure, if enabled, extra debug information will be logged."
-msgstr ""
+msgstr "Funktion für Entwickler: Schlägt eine Übersetzung fehl, werden zusätzliche Informationen in das Log geschrieben."
 
 msgid "This is the language the source text will be translated into."
-msgstr ""
+msgstr "Sprache, in die der Ausgangstext übersetzt wird."
 
 msgid "Toggle language"
-msgstr ""
+msgstr "Sprache wechseln"
 
 msgid "Toggle translation"
-msgstr ""
+msgstr "Übersetzung ein/aus"
+
+msgid "Translate Now/Next in the infobar:"
+msgstr "Jetzt/Danach in der Infobar übersetzen:"
 
 msgid "Translate your EPG"
-msgstr ""
+msgstr "Das EPG übersetzen"
+
+msgid "Translating..."
+msgstr "Wird übersetzt..."
 
 msgid "Translation error"
-msgstr ""
+msgstr "Übersetzungsfehler"
 
 msgid "Translations are cached to avoid unnecessary re-translation. This is the number of hours the translation will survive in the cache before deletion. Select '0' for the cache entry to expire once the program has completed."
-msgstr ""
+msgstr "Übersetzungen werden zwischengespeichert, damit sie nicht unnötig wiederholt werden. Hier wird eingestellt, nach wie vielen Stunden sie gelöscht werden. Bei '0' werden sie gelöscht, sobald die Sendung vorbei ist."
 
 msgid "Turkish"
-msgstr ""
+msgstr "Türkisch"
 
 msgid "Ukrainian"
-msgstr ""
+msgstr "Ukrainisch"
+
+msgid "Unknown title"
+msgstr "Unbekannter Titel"
 
 msgid "Urdu"
-msgstr ""
+msgstr "Urdu"
 
 msgid "Vietnamese"
-msgstr ""
+msgstr "Vietnamesisch"
 
 msgid "Welsh"
-msgstr ""
+msgstr "Walisisch"
 
 msgid "When an EventView window is opened, start with the translated text."
-msgstr ""
+msgstr "Beim Öffnen der Sendungsdetails wird gleich der übersetzte Text angezeigt."
+
+msgid "With the key of a DeepL account the texts are translated by DeepL. Google is used without a key, and if DeepL does not work or does not support the language."
+msgstr "Mit dem Schlüssel eines DeepL-Kontos übersetzt DeepL die Texte. Google wird ohne Schlüssel verwendet, und wenn DeepL nicht funktioniert oder die Sprache nicht unterstützt."
 
 msgid "Yes"
-msgstr ""
+msgstr "Ja"
 
 msgid "Zap down"
-msgstr ""
+msgstr "Zum nächsten Sender"
 
 msgid "Zap up"
-msgstr ""
+msgstr "Zum vorherigen Sender"

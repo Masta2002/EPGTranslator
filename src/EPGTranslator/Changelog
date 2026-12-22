@@ -70,3 +70,35 @@ Fixes, mostly to fix the display of Arabic translations.
   o Hide the screen on boxes without alpha control too.
 
   o German translation.
+
+3.04-release
+
+  o Translated titles for Now/Next in the infobar, for all skins (off by
+    default).
+
+  o The cache survives a restart of enigma2.
+
+  o Translate the next programs in advance, several of them in one call.
+
+  o Use DeepL if the key of an account is set.
+
+  o Leave some time between two calls, and prefer the other services for
+    ten minutes if one of them refuses to work.
+
+  o Cache the translation of recordings.
+
+  o Show the channel name in the title on all images.
+
+  o Changing the settings no longer stacks another screen each time.
+
+  o Do not crash if no channel is running.
+
+  o Split long texts without spaces too, and keep the space in front of
+    [S,AD].
+
+  o Clean up the code, and smaller pictures.
+
+  o The texts of the main screen no longer reach beyond its right edge.
+
+  o Without the source text the translation was cut off in the middle of
+    the main screen.

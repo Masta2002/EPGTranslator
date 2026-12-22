@@ -10,14 +10,15 @@
 
 ### 📦 Overview
 
-Translates the EPG texts of your receiver with Google Translate, directly on the TV.
+Translates the EPG texts of your receiver with Google Translate or DeepL, directly on the TV.
 
 **Key features**
 - EPG of the current channel or of a recording, with the original text next to the translation
 - Translation in the event view of enigma2 with the TEXT key
 - Two destination languages, switched with the BACK key
 - Free text input for a translation
-- Cache for the translated events
+- Translated Now/Next titles in the infobar, for all skins
+- Cache for the translated events, the next ones are translated in advance
 
 Package: `enigma2-plugin-extensions-epgtranslator`
 

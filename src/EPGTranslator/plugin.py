@@ -5,6 +5,7 @@ import re
 import time
 import os
 import traceback
+import weakref
 
 # Python3 version
 from urllib.parse import quote, unquote, urlencode
@@ -12,6 +13,7 @@ from urllib.request import Request, urlopen
 
 from twisted.internet import reactor
 
+import NavigationInstance
 from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import (config, ConfigSubsection,
  ConfigSelection, ConfigInteger, ConfigBoolean)
@@ -19,8 +21,9 @@ from Components.Label import Label
 from Components.Language import language
 from Components.ScrollLabel import ScrollLabel
 from Components.ServiceEventTracker import ServiceEventTracker
+from Components.Sources.EventInfo import EventInfo
 from Components.Sources.StaticText import StaticText
-from enigma import eEPGCache, eServiceReference, iPlayableService, iServiceInformation
+from enigma import eEPGCache, eServiceReference, eTimer, iPlayableService, iServiceInformation
 from Plugins.Plugin import PluginDescriptor
 from Screens.EventView import EventViewBase
 from Screens.HelpMenu import HelpableScreen
@@ -29,6 +32,7 @@ from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.Setup import Setup
 from Screens.VirtualKeyBoard import VirtualKeyBoard
+from ServiceReference import ServiceReference
 from Tools.Directories import resolveFilename, SCOPE_CONFIG
 
 from .AutoflushCache import AutoflushCache
@@ -124,6 +128,7 @@ CfgPlTr.start_EV_trans = ConfigBoolean(default=False)
 CfgPlTr.timeout_hr = ConfigInteger(0, (0, 350))
 CfgPlTr.showsource = ConfigSelection(default='yes', choices=[('yes', _('Yes')), ('no', _('No'))])
 CfgPlTr.showtrace = ConfigBoolean(default=False)
+CfgPlTr.infobar = ConfigBoolean(default=False)
 CfgPlTr.prefetch = ConfigInteger(4, (0, 9))
 
 curr_dest = CfgPlTr.destination.getValue()
@@ -612,7 +617,7 @@ def make_uref(sv_id, sv_name, dest=None):
 # The calls to the translation services can take many seconds, so they
 # run in a thread and enigma2 stays usable.
 # There is only one thread at a time, and only the newest job of each
-# owner (a screen, its prefetch) waits for it.
+# owner (a screen, its prefetch, the infobar) waits for it.
 # So moving quickly through the EPG does not flood
 # the services with requests for events nobody is looking at any more.
 #
@@ -692,6 +697,110 @@ def join_descr(title, short, extended):
     return extended or short or ""
 
 
+# ==================================================================
+# The translated Now/Next titles in the infobar.
+# All skins get their events from EventInfo (session.Event_Now and
+# session.Event_Next). So replace the title there, whatever the skin does
+# with it.
+# The original title is shown until the translation arrives.
+#
+orig_EventInfo_getEvent = None
+infobar_sources = weakref.WeakSet()     # The EventInfo objects to update
+infobar_events = {}     # The events to translate: uref -> see translate_events()
+infobar_service = None  # The service of these events
+infobar_timer = None    # Collects the events, and waits for the end of zapping
+infobar_busy = False
+infobar_pause = 0       # Don't try again before this time after a failure
+
+
+class TranslatedEvent:
+    def __init__(self, event, title):
+        self.event = event
+        self.title = title
+
+    def getEventName(self):
+        return self.title
+
+    def __getattr__(self, name):    # Everything else is from the original
+        return getattr(self.event, name)
+
+
+def My_getEvent(self):
+    event = orig_EventInfo_getEvent(self)
+    if event and CfgPlTr.infobar.getValue():
+        try:
+            title = infobar_title(self, event)
+            if title:
+                return TranslatedEvent(event, title)
+        except Exception as e:      # Never harm the infobar
+            print('[EPGTranslator-Plugin] infobar, %s: "%s"' % (type(e).__name__, e))
+            if CfgPlTr.showtrace.getValue():
+                traceback.print_exc()
+    return event
+
+
+# The translated title of an event, or None if there is none (yet).
+#
+def infobar_title(eventinfo, event):
+    global infobar_service
+    infobar_sources.add(eventinfo)
+    title = event.getEventName()
+    dest = CfgPlTr.destination.getValue()
+    if not title or not event.getEventId() or dest == CfgPlTr.source.getValue():
+        return None
+    ref = getattr(eventinfo, "_EventInfo__service", None)   # Set if it is not the current service
+    if not isinstance(ref, eServiceReference):
+        ref = eventinfo.navcore.getCurrentlyPlayingServiceReference()
+    if not ref:
+        return None
+    name = ServiceReference(ref).getServiceName()
+    uref = make_uref(event.getEventId(), name, dest)
+    (t_title, t_descr) = AfCache.fetch(uref)
+    if t_title is not None:
+        return t_title
+
+    if time.monotonic() >= infobar_pause:
+        if infobar_service != (name, dest):
+            infobar_service = (name, dest)
+            infobar_events.clear()
+        descr = join_descr(title, event.getShortDescription(), event.getExtendedDescription())
+        infobar_events[uref] = (uref, title, descr, event.getBeginTime(), event.getDuration())
+        if not infobar_busy and not infobar_timer.isActive():
+            infobar_timer.start(1500, True)
+    return None
+
+
+# Translate the events of the infobar and the following ones.
+#
+def infobar_translate():
+    global infobar_busy
+    if infobar_busy or not infobar_events:
+        return
+    (name, dest) = infobar_service
+    events = [event for (uref, event) in infobar_events.items() if AfCache.fetch(uref)[0] is None]
+    infobar_events.clear()
+    if not events:
+        return
+    events += upcoming_events(name, dest, {event[0] for event in events})
+    infobar_busy = True
+    translate_events("infobar", events, dest, infobar_ready)
+
+
+# The next events of the current service that are not translated yet.
+#
+def upcoming_events(name, dest, known):
+    service = NavigationInstance.instance.getCurrentlyPlayingServiceReference()
+    if not service or service_refused() or not CfgPlTr.prefetch.getValue() or ServiceReference(service).getServiceName() != name:
+        return []
+    found = eEPGCache.getInstance().lookupEvent([EPG_OPTIONS, (service.toCompareString(), 0, int(time.time()), 1440)]) or []
+    events = []
+    for item in found[:CfgPlTr.prefetch.getValue() + 2]:    # 2: now and next
+        event = list_event(item, name, dest)
+        if event and event[0] not in known:
+            events.append(event)
+    return events
+
+
 # An event of eEPGCache.lookupEvent() for translate_events(), or None if there
 # is nothing to translate.
 #
@@ -704,6 +813,27 @@ def list_event(item, name, dest):
         return None
     descr = join_descr(item[epg_T], item[epg_S], item[epg_E]).strip()  # noqa: F821
     return (uref, title, descr, item[epg_B], item[epg_D] or 0)  # noqa: F821
+
+
+def infobar_ready(results):
+    global infobar_busy, infobar_pause
+    infobar_busy = False
+    if not all(complete for (t_title, t_descr, complete) in results):
+        infobar_pause = time.monotonic() + 300
+    infobar_refresh()
+
+
+# Let the infobar ask for its events again.
+#
+def infobar_refresh(configElement=None):
+    for eventinfo in list(infobar_sources):
+        eventinfo.changed((eventinfo.CHANGED_ALL,))
+
+
+# Not for each step through the choices, but when the setup is saved.
+#
+CfgPlTr.destination.addNotifier(infobar_refresh, initial_call=False, immediate_feedback=False)
+CfgPlTr.infobar.addNotifier(infobar_refresh, initial_call=False, immediate_feedback=False)
 
 
 # ==================================================================
@@ -1504,7 +1634,7 @@ autostart_init_done = False
 
 
 def autostart(reason, **kwargs):
-    global orig_EVB__init__, orig_EVB_setEvent, cache_saved
+    global orig_EVB__init__, orig_EVB_setEvent, orig_EventInfo_getEvent, infobar_timer, cache_saved
     global autostart_init_done      # Otherwise we create a local one
 
 # We only want to do this when starting (reason == 0)
@@ -1537,6 +1667,14 @@ def autostart(reason, **kwargs):
 
     AfCache.load(cache_file)
     cache_saved = time.time()
+
+# The infobar
+#
+    infobar_timer = eTimer()
+    infobar_timer.callback.append(infobar_translate)
+    orig_EventInfo_getEvent = EventInfo.getEvent
+    EventInfo.getEvent = My_getEvent
+    EventInfo.event = property(My_getEvent)
 
 
 # ==================================================================

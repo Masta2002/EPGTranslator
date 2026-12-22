@@ -10,6 +10,7 @@ import traceback
 from urllib.parse import quote, unquote, urlencode
 from urllib.request import Request, urlopen
 
+from twisted.internet import reactor
 
 from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import (config, ConfigSubsection,
@@ -28,6 +29,7 @@ from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.Setup import Setup
 from Screens.VirtualKeyBoard import VirtualKeyBoard
+from Tools.Directories import resolveFilename, SCOPE_CONFIG
 
 from .AutoflushCache import AutoflushCache
 
@@ -122,6 +124,7 @@ CfgPlTr.start_EV_trans = ConfigBoolean(default=False)
 CfgPlTr.timeout_hr = ConfigInteger(0, (0, 350))
 CfgPlTr.showsource = ConfigSelection(default='yes', choices=[('yes', _('Yes')), ('no', _('No'))])
 CfgPlTr.showtrace = ConfigBoolean(default=False)
+CfgPlTr.prefetch = ConfigInteger(4, (0, 9))
 
 curr_dest = CfgPlTr.destination.getValue()
 
@@ -139,6 +142,12 @@ CfgPlTr.destination.addNotifier(sync_curr_dest, initial_call=False)
 # translations. We are storing tuples, so give a suitable null_return
 #
 AfCache = AutoflushCache(CfgPlTr.timeout_hr.getValue(), null_return=(None, None))
+
+# The cache survives a restart in this file. It is written when enigma2
+# stops, and at most every half an hour to spare the flash memory.
+#
+cache_file = resolveFilename(SCOPE_CONFIG, 'epgtranslator.cache')
+cache_saved = 0
 
 
 # -*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-
@@ -177,7 +186,16 @@ def applySkinVars(skin, dict):
 #
 
 
+last_fetch = 0          # Leave some time between two calls
+
+
 def fetch_json(url, params, post):
+    global last_fetch
+    delay = last_fetch + 0.3 - time.monotonic()
+    if delay > 0:
+        time.sleep(delay)
+    last_fetch = time.monotonic()
+
     query = urlencode(params)
     if post:
         request = Request(url, data=query.encode('utf-8'))
@@ -205,9 +223,44 @@ def translate_clients5(text, source, dest):
     return data[0] if isinstance(data[0], str) else data[0][0]
 
 
+# MyMemory (no key needed) is the last resort if Google refuses to work.
+# It only takes 500 characters at once and a limited amount per day, so
+# send the text in pieces that end at a line, a sentence or a word.
+#
+mymemory_split = re.compile(r'.{1,450}(?:\n|$)|.{1,449}[.!?]\s|.{1,449}\s|.{1,450}', flags=re.S)
+
+
+def translate_mymemory(text, source, dest):
+    langpair = ('Autodetect' if source == 'auto' else source) + '|' + dest
+    result = ''
+    for piece in mymemory_split.findall(text):
+        core = piece.strip()
+        if core:
+            data = fetch_json('https://api.mymemory.translated.net/get', {'q': core, 'langpair': langpair}, False)
+            if str(data['responseStatus']) != '200':
+                raise ValueError(data.get('responseDetails'))
+            start = piece.index(core)
+            piece = piece[:start] + data['responseData']['translatedText'] + piece[start + len(core):]
+        result += piece
+    return result
+
+
+# A service that refuses to work is the last choice for ten minutes.
+#
+service_pause = {}      # function -> end of the pause
+
+
+# Translate nothing in advance in the meantime: the others have small quotas.
+#
+def service_refused():
+    return any(end > time.monotonic() for end in list(service_pause.values()))
+
+
 def PART_translate(enc_text, source, dest):
     text = unquote(enc_text)
-    for translate in (translate_gtx, translate_clients5):
+    services = [translate_gtx, translate_clients5, translate_mymemory]
+    services.sort(key=lambda service: service_pause.get(service, 0) > time.monotonic())
+    for translate in services:
         try:
             newtext = translate(text, source, dest)
             if newtext:
@@ -216,6 +269,8 @@ def PART_translate(enc_text, source, dest):
 #
         except Exception as e:
             print('[EPGTranslator-Plugin] %s, %s: "%s"' % (translate.__name__, type(e).__name__, e))
+            if isinstance(e, OSError) and getattr(e, 'code', 0) != 400:     # 400: language not supported
+                service_pause[translate] = time.monotonic() + 600
             if CfgPlTr.showtrace.getValue():
                 traceback.print_exc()
     return (True, '')
@@ -337,7 +392,7 @@ def DO_translation(text, source, dest):     # source, dest are langs
 
 # ==================================================================
 # Regular expressions to split off the [] or () properties from a
-# description. Used by EPGdata_translate().
+# description. Used by split_props().
 #
 # Make the props pattern usage depend on whether there is a [ within the
 # first 12 characters or a ] within the last 12.
@@ -403,66 +458,120 @@ sepline = "**********"
 #
 
 
-def EPGdata_translate(title, descr, start, duration, uref):
 # Some descriptions (e.g. UK Freeview) may contain "properties" in [] at
 # the end.  And so [S,AD] (subtitles, audio-description) end up being
 # translated (e.g. for en -> de [S,AD] -> [TRAURIG]).
 # So strip any such trailers before sending for translation then append
 # them to the result.
+# Returns (properties in front, description, properties at the end).
 #
-    desc = descr.strip()
-    prop = ''
-    prepend_props = False
-# Only check for props if we actually have a description
+def split_props(descr):
 # Look for [ towards the beginning, to allow for an opening ()
-    if len(descr) > 0:
-        if '[' in descr[:12]:
-            res = re.findall(begin_matcher, descr)
-            if len(res) > 0:    # Only if findall succeeded
-                (prop, desc) = res[0]
-                prepend_props = True
+    if '[' in descr[:12]:
+        res = begin_matcher.findall(descr)
+        if len(res) > 0:    # Only if findall succeeded
+            (prop, desc) = res[0]
+            return (prop, desc, '')
 # Look for ] towards the end, to allow for UK ITV Sn Epn
-        elif ']' in descr[-12:]:
-            res = re.findall(end_matcher, descr)
-            if len(res) > 0:    # Only if findall succeeded
-                (desc, prop) = res[0]
+    elif ']' in descr[-12:]:
+        res = end_matcher.findall(descr)
+        if len(res) > 0:    # Only if findall succeeded
+            (desc, prop) = res[0]
+            return ('', desc, prop)
+    return ('', descr.strip(), '')
 
-    source = CfgPlTr.source.getValue()
-    title = title.strip()
-    translated = None
-    if title and desc:
-# We wish to translate the title and description in one call
-# So we:
-#   send sepline\n+title+\nsepline\n+desc
-#   split what comes back at the lines of "*"s
+
+# The lines of "*"s in a translated text.
 # The number of these may differ from that in sepline!
 #
-        r_text = sepline + "\n" + title + "\n" + sepline + "\n" + desc
-        t_text = DO_translation(r_text, source, curr_dest)
-        if t_text.endswith(failed_mark):
-            return (_("Translation error"), t_text)
-        translated = re.match(r"\*+\s*\n(.*?)\n\s*\*{3,}\s*\n(.*)$", t_text, flags=re.S)
-    if translated:
-        (t_title, t_descr) = (translated.group(1).strip(), translated.group(2).strip())
-    else:
-# Only one of them is set, or the separators did not survive the
-# translation. So translate them one by one.
-#
-        t_title = DO_translation(title, source, curr_dest)
-        t_descr = DO_translation(desc, source, curr_dest)
-        if t_title.endswith(failed_mark) or t_descr.endswith(failed_mark):
-            return (_("Translation error"), t_descr or t_title)   # Not cached
+sep_matcher = re.compile(r"(?:^|\n)\s*\*{3,}[ \t]*(?:\n|$)")
 
-# prop will contain the "correct" trailing/whitespace
-# But ignore props for an rtol language, as it will mess them up (may
+
+# Translate a list of texts, none of them empty, in one call:
+#   send sepline\n+text+\nsepline\n+text...
+#   split what comes back at the lines of "*"s
+# Returns None if it failed. If the separators did not survive the
+# translation the result is not of the same length.
+#
+def translate_texts(texts, source, dest):
+    if len(texts) > 1:
+        text = "".join("\n" + sepline + "\n" + text for text in texts)[1:]
+    else:
+        text = texts[0]
+    t_text = DO_translation(text, source, dest)
+    if t_text.endswith(failed_mark):
+        return None
+    if len(texts) > 1:
+        return [part.strip() for part in sep_matcher.split(t_text)[1:]]
+    return [t_text]
+
+
+# Translate a list of (title, description).
+# This runs in a thread, so it must not touch the cache or a screen.
+# Returns a list of (title, description, whether it was translated).
+#
+def translate_batch(events, source, dest):
+    failed = (_("Translation error"), failed_mark, False)
+    props = [split_props(descr) for (title, descr) in events]
+    texts = []
+    for (title, descr), (begin, desc, end) in zip(events, props):
+        texts += [text for text in (title.strip(), desc) if text]
+    if not texts:
+        return [("", descr, True) for (title, descr) in events]
+
+    t_texts = translate_texts(texts, source, dest)
+    if t_texts is None:
+        return [failed] * len(events)
+    if len(t_texts) != len(texts):
+        if len(events) > 1:     # Try it event by event...
+            return [translate_batch([event], source, dest)[0] for event in events]
+        t_texts = []            # ...or text by text
+        for text in texts:
+            part = translate_texts([text], source, dest)
+            if part is None:
+                return [failed]
+            t_texts += part
+
+    results = []
+    for (title, descr), (begin, desc, end) in zip(events, props):
+        t_title = t_texts.pop(0) if title.strip() else ""
+        t_descr = t_texts.pop(0) if desc else ""
+# The props will contain the "correct" trailing/whitespace
+# But ignore them for an rtol language, as it will mess them up (may
 # be messed up anyway, but no need to ensure it).
 #
-    if curr_dest not in rtol:
-        if prepend_props:
-            t_descr = prop + t_descr
-        else:
-            t_descr = t_descr + prop
+        if dest not in rtol:
+            t_descr = begin + t_descr + end
+        results.append((t_title, t_descr, True))
+    return results
 
+
+# As translate_batch(), but for any number of events: as many of them in one
+# call as fit into it.
+#
+def translate_all(events, source, dest):
+    results = []
+    while events:
+        size = count = 0
+        for (title, descr) in events:
+            size += len(quote(title + descr)) + 50      # 50: the separators
+            if count and size > 6000:
+                break
+            count += 1
+        part = translate_batch(events[:count], source, dest)
+        results += part
+        events = events[count:]
+        if not part[0][2]:      # The services do not work, don't try the others
+            results += [(_("Translation error"), failed_mark, False)] * len(events)
+            break
+    return results
+
+
+# ==================================================================
+# Put a translation into the cache.
+#
+def cache_translation(uref, t_title, t_descr, start, duration):
+    global cache_saved
 # Work out a timeout for the result.
 # If we have a specific timeout (in hours) use it, but if this is 0 set
 # the timeout to when the programme will leave the EPG.
@@ -480,9 +589,12 @@ def EPGdata_translate(title, descr, start, duration, uref):
         limit = int(time.time() + 3600 * CfgPlTr.timeout_hr.getValue())
         if limit < to:
             to = limit
+    if to <= time.time():   # A recording
+        to = int(time.time() + 10800)
     AfCache.add(uref, (t_title, t_descr), abs_timeout=to)
-
-    return (t_title, t_descr)
+    if abs(time.time() - cache_saved) > 1800:   # abs: the clock may be set after the start
+        cache_saved = time.time()
+        AfCache.save(cache_file)
 
 # ==================================================================
 # Create a reference key for the cache.
@@ -491,8 +603,107 @@ def EPGdata_translate(title, descr, start, duration, uref):
 #
 
 
-def make_uref(sv_id, sv_name):
-    return ":".join([curr_dest, str(sv_id), str(sv_name)])
+def make_uref(sv_id, sv_name, dest=None):
+    name = str(sv_name).replace("\x86", "").replace("\x87", "")     # DVB emphasis codes
+    return ":".join([dest or curr_dest, str(sv_id), name])
+
+
+# ==================================================================
+# The calls to the translation services can take many seconds, so they
+# run in a thread and enigma2 stays usable.
+# There is only one thread at a time, and only the newest job of each
+# owner (a screen, its prefetch) waits for it.
+# So moving quickly through the EPG does not flood
+# the services with requests for events nobody is looking at any more.
+#
+# All of this, except for work(), runs in the main thread.
+#
+waiting_jobs = {}       # owner -> (key, work, done)
+running_key = None      # (owner, key) of the job in the thread
+
+
+# Call work() in a thread and then done(result) in the main thread.
+# The result is None if work() failed.
+#
+def run_job(owner, key, work, done):
+    waiting_jobs.pop(owner, None)
+    if running_key != (owner, key):     # Else it is on its way already
+        waiting_jobs[owner] = (key, work, done)
+        next_job()
+
+
+def next_job():
+    global running_key
+    if running_key is not None or not waiting_jobs:
+        return
+    owner = next(iter(waiting_jobs))
+    (key, work, done) = waiting_jobs.pop(owner)
+    running_key = (owner, key)
+
+    def worker():
+        try:
+            result = work()
+        except Exception as e:
+            print('[EPGTranslator-Plugin] translation, %s: "%s"' % (type(e).__name__, e))
+            result = None
+        reactor.callFromThread(job_done, done, result)
+
+    reactor.callInThread(worker)
+
+
+def job_done(done, result):
+    global running_key
+    running_key = None
+    try:
+        done(result)
+    finally:
+        next_job()
+
+
+# Translate events, a list of (uref, title, description, start, duration),
+# cache the results and call ready(results), see translate_batch().
+#
+def translate_events(owner, events, dest, ready):
+    source = CfgPlTr.source.getValue()
+
+    def work():
+        return translate_all([(title, descr) for (uref, title, descr, start, duration) in events], source, dest)
+
+    def done(results):
+        if results is None:
+            results = [(_("Translation error"), failed_mark, False)] * len(events)
+        for (uref, title, descr, start, duration), (t_title, t_descr, complete) in zip(events, results):
+            if complete:
+                cache_translation(uref, t_title, t_descr, start, duration)
+        ready(results)
+
+    run_job(owner, events[0][0], work, done)
+
+
+# The description of an event as it is shown and translated.
+# This MUST match the code in EventViewBase.setEvent() to get extended
+# That way we can use the same cache for both...
+#
+def join_descr(title, short, extended):
+    if short == title:
+        short = ""
+    if short and extended:
+        return short + '\n' + extended
+    return extended or short or ""
+
+
+# An event of eEPGCache.lookupEvent() for translate_events(), or None if there
+# is nothing to translate.
+#
+def list_event(item, name, dest):
+    title = (item[epg_T] or "").strip()  # noqa: F821
+    if not title or item[epg_B] is None:  # noqa: F821
+        return None
+    uref = make_uref(item[epg_I], name, dest)  # noqa: F821
+    if AfCache.fetch(uref)[0] is not None:
+        return None
+    descr = join_descr(item[epg_T], item[epg_S], item[epg_E]).strip()  # noqa: F821
+    return (uref, title, descr, item[epg_B], item[epg_D] or 0)  # noqa: F821
 
 
 # ==================================================================
@@ -539,25 +750,17 @@ class TranslatorConfig(Setup):
 
 class TranslatorMain(Screen, HelpableScreen):
 
-# Create the helptext as a class variable
-# This will be used as the basis for translations into other
-# destination languages and the result will be kept for re-use
+# What the screen is to show: the key of an event or a text.
+# A translation that arrives for anything else is outdated.
+# This is a class variable as enigma2 removes those of the instance when
+# the screen is closed.
+#
+    wanted = None
+
+# The helptext for languages without a translation in the plugin, from
+# the translation service. It is kept for re-use.
 #
     helptext = {}
-    base_helptext = """
-Inside Plugin:
-Left <-> Right : <-> +- EPG Event
-Ok : enter text to translate
-Bouquet : +- Zap
-Menu : Setup
-Blue: Hide screen
-Yellow: Clear cache
-Red: Refresh EPG
-Back: Toggle primary/alternate language
-"""
-# Add the English (base) helptext now
-#
-    helptext['en'] = base_helptext.strip()
 
 # ==================================================================
     def __init__(self, session, text):
@@ -649,6 +852,7 @@ Back: Toggle primary/alternate language
         self['actions'] = HelpableActionMap(self, ['EPGTranslatorActions'],
              AMbindings, -1)
         self.onLayoutFinish.append(self.onLayoutFinished)
+        self.onClose.append(self.forget)
 
 # For newer skins...
 #
@@ -687,6 +891,12 @@ Back: Toggle primary/alternate language
         return
 
 # ==================================================================
+# The screen is closed: ignore a translation that is still on its way.
+#
+    def forget(self):
+        self.wanted = None
+
+# ==================================================================
 # When the service changes, get the EPG for it.
 # And update the channel name.
 #
@@ -720,6 +930,7 @@ Back: Toggle primary/alternate language
 #
     def clear_cache(self):
         AfCache.purge()
+        AfCache.save(cache_file)
         self.session.open(MessageBox, _('Cache cleared'), MessageBox.TYPE_INFO, close_on_any_key=True)
 
 # For both translate* calls we strip() any text we are given (consistency)
@@ -738,22 +949,37 @@ Back: Toggle primary/alternate language
 # It is just a text label.
 #
         self['timing'].setText(_("On-line translation"))
-        newtext = DO_translation(text, CfgPlTr.source.getValue(), curr_dest)
+        source = CfgPlTr.source.getValue()
+        dest = curr_dest
+        self.wanted = key = (dest, text)
 
-        self['u_title'].setText("")
-        self['l_title'].setText("")
+        def done(newtext):
+            if self.wanted == key:
+                self.showTexts('', text, '', newtext or failed_mark)
+
+        self.showTexts('', text, '', _("Translating..."))
+        run_job(id(self), key, lambda: DO_translation(text, source, dest), done)
+
+# ==================================================================
+# Show the original and the translated text
+#
+    def showTexts(self, title, descr, t_title, t_descr):
         if self.showsource == 'yes':
-            self['u_descr'].setText(text)
-            self['l_descr'].setText(newtext)
+            self['u_title'].setText(title)
+            self['u_descr'].setText(descr)
+            self['l_title'].setText(t_title)
+            self['l_descr'].setText(t_descr)
         else:
-            self['u_descr'].setText(newtext)
+            self['u_title'].setText(t_title)
+            self['u_descr'].setText(t_descr)
+            self['l_title'].setText("")
             self['l_descr'].setText("")
 
 # ==================================================================
 # Translate the text of an EPG description
 # and display it
 #
-    def translateEPG(self, title, descr, do_translate=True):
+    def translateEPG(self, title, descr):
 
         if title is None:
             title = ''
@@ -763,7 +989,10 @@ Back: Toggle primary/alternate language
             descr = ''
         else:
             descr = descr.strip()
-        if (title == '') and (descr == ''):  # Don't display nothing
+        if (title == '') and (descr == ''):  # No EPG for this channel
+            self.wanted = None
+            self['timing'].setText('')
+            self.showTexts('', '', '', _("Press red button to refresh EPG"))
             return
 
 # We might not have set epg_B for a recording, so this will drop to the
@@ -784,40 +1013,58 @@ Back: Toggle primary/alternate language
                 duration = "%dm" % (plen)
         else:
             duration = ''
-        if do_translate:
+# begin + duration is always shown untranslated in its own field
+#
+        self['timing'].setText(begin + " - " + duration)
+
 # Check whether we already have the translation.
 #
 # If we are playing back a recording we'll have set epg_I to its path
 # file_info and epg_N to the title, or "Recording"
 #
-            uref = make_uref(self.event[epg_I], self.event[epg_N])  # noqa: F821
-            (t_title, t_descr) = AfCache.fetch(uref)
-            if t_descr is None:  # Not there...
-                try:
-                    start = self.event[epg_PB]
-                except Exception:
-                    start = self.event[epg_B]  # noqa: F821
-                (t_title, t_descr) = EPGdata_translate(title, descr,
-                     start, self.event[epg_D], uref)  # noqa: F821
+        self.wanted = uref = make_uref(self.event[epg_I], self.event[epg_N])  # noqa: F821
+        (t_title, t_descr) = AfCache.fetch(uref)
+        if t_descr is not None:
+            self.showTexts(title, descr, t_title, t_descr)
+            self.prefetch()
+            return
 
-# We now have the title+descr and t_title+t_descr to display
-# None of the fields should have trailing newlines, so we should know
-# where we are.
-#
-# begin + duration is always shown untranslated in its own field
-#
-        self['timing'].setText(begin + " - " + duration)
-        if self.showsource == 'yes':
-            self['u_title'].setText(title)
-            self['u_descr'].setText(descr)
-            self['l_title'].setText(t_title)
-            self['l_descr'].setText(t_descr)
-        else:
-            self['u_title'].setText(t_title)
-            self['u_descr'].setText(t_descr)
-            self['l_title'].setText("")
-            self['l_descr'].setText("")
+        try:
+            start = self.event[epg_PB]
+        except Exception:
+            start = self.event[epg_B]  # noqa: F821
 
+        def ready(results):
+            if self.wanted == uref:
+                (t_title, t_descr, complete) = results[0]
+                self.showTexts(title, descr, t_title, t_descr)
+                if complete:
+                    self.prefetch()
+
+        self.original = (title, descr)
+        self.showTexts(title, descr, _("Translating..."), '')
+        translate_events(id(self), [(uref, title, descr, start, self.event[epg_D])], curr_dest, ready)  # noqa: F821
+
+# ==================================================================
+# Translate the next events in advance, all of them in one call.
+# Nothing to do as long as the next one is in the cache.
+#
+    def prefetch(self):
+        items = self.list[self.count + 1:self.count + 1 + CfgPlTr.prefetch.getValue()]
+        if not items or service_refused() or not list_event(items[0], items[0][epg_N], curr_dest):  # noqa: F821
+            return
+        events = [list_event(item, item[epg_N], curr_dest) for item in items]  # noqa: F821
+
+        def ready(results):
+# The user may have moved on to one of these events in the meantime.
+            if self.wanted is not None and id(self) in waiting_jobs:
+                (t_title, t_descr) = AfCache.fetch(self.wanted)
+                if t_descr is not None:
+                    del waiting_jobs[id(self)]
+                    self.showTexts(self.original[0], self.original[1], t_title, t_descr)
+                    self.prefetch()
+
+        translate_events((id(self), "prefetch"), [event for event in events if event], curr_dest, ready)
 
 # ==================================================================
 # Populate the EPG data in self.list from the box's internal EPG cache
@@ -944,21 +1191,12 @@ Back: Toggle primary/alternate language
             extended = self.event[epg_E]  # noqa: F821
             self.refresh = False
         except Exception:
-            title = 'Press red button to refresh EPG'
+            title = ''
             short = ''
             extended = ''
             self.refresh = True
 
-# This MUST match the code in EventViewBase.setEvent() to get extended
-# That way we can use the same cache for both...
-#
-        if short == title:
-            short = ""
-        if short and extended:
-            extended = short + '\n' + extended
-        elif short:
-            extended = short
-        self.translateEPG(title, extended)
+        self.translateEPG(title, join_descr(title, short, extended))
 
 # ==================================================================
     def leftUp(self):
@@ -998,14 +1236,39 @@ Back: Toggle primary/alternate language
 
 # ==================================================================
     def showInfo(self):
-# Display the help in the destination language
-# Use our translation code to get this from the English if required.
+# Display the help in the language of enigma2.
+#
+        text = _("""Inside Plugin:
+Left <-> Right : <-> +- EPG Event
+Ok : enter text to translate
+Bouquet : +- Zap
+Menu : Setup
+Blue: Hide screen
+Yellow: Clear cache
+Red: Refresh EPG
+Back: Toggle primary/alternate language""")
+
+# Get it from the translation service if the plugin does not have it.
 #
         e2_lang = language.getActiveLanguage().split('_')[0]
-        if e2_lang not in self.helptext:
-            self.helptext[e2_lang] = DO_translation(self.helptext['en'], 'en', e2_lang)
-        text = _("EPG Translator version: ") + EPGTrans_vers + "\n\n" + self.helptext[e2_lang]
-        self.session.open(MessageBox, text, MessageBox.TYPE_INFO, close_on_any_key=True)
+        if e2_lang == 'en' or not text.startswith("Inside Plugin:"):
+            self.openInfo(text)
+        elif e2_lang in self.helptext:
+            self.openInfo(self.helptext[e2_lang])
+        else:
+            def done(newtext):
+                if newtext and not newtext.endswith(failed_mark):
+                    self.helptext[e2_lang] = newtext
+                    self.openInfo(newtext)
+                else:
+                    self.openInfo(text)
+
+            run_job("help", e2_lang, lambda: DO_translation(text, 'en', e2_lang), done)
+
+    def openInfo(self, text):
+        if getattr(self, "execing", False):     # Not closed or below another screen by now
+            text = _("EPG Translator version: ") + EPGTrans_vers + "\n\n" + text
+            self.session.open(MessageBox, text, MessageBox.TYPE_INFO, close_on_any_key=True)
 
 # ==================================================================
     def toggle_trans(self):
@@ -1028,23 +1291,32 @@ Back: Toggle primary/alternate language
 
 # ==================================================================
     def hideScreen(self):
-        with open('/proc/stb/video/alpha', 'w') as f:
-            count = 40
-            while count >= 0:
-                if self.hideflag:
-                    wv = count      # 40 -> 0
-                else:
-                    wv = 40 - count  # 0 -> 40
-                f.write('%i' % (config.av.osd_alpha.getValue() * wv / 40))
-                f.flush()               # So it does something
-                count -= 1
+        try:
+            with open('/proc/stb/video/alpha', 'w') as f:
+                count = 40
+                while count >= 0:
+                    if self.hideflag:
+                        wv = count      # 40 -> 0
+                    else:
+                        wv = 40 - count  # 0 -> 40
+                    f.write('%i' % (config.av.osd_alpha.getValue() * wv / 40))
+                    f.flush()               # So it does something
+                    count -= 1
+        except (OSError, AttributeError, KeyError):  # No alpha control on this box/image
+            if self.hideflag:
+                self.hide()
+            else:
+                self.show()
         self.hideflag = not self.hideflag
 
 # ==================================================================
     def exit(self):
         if self.hideflag is False:
-            with open('/proc/stb/video/alpha', 'w') as f:
-                f.write('%i' % config.av.osd_alpha.getValue())
+            try:
+                with open('/proc/stb/video/alpha', 'w') as f:
+                    f.write('%i' % config.av.osd_alpha.getValue())
+            except (OSError, AttributeError, KeyError):
+                pass
         self.close()
 
 # -*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-*-
@@ -1079,6 +1351,12 @@ def EPGTr_ToggleMode(self):
 # ==================================================================
 
 
+# The screen is closed: ignore a translation that is still on its way.
+#
+def EPGTr_forget(self):
+    self.EPGTr_wanted = None
+
+
 def EPGTr_ToggleView(self):
     global curr_dest
     if curr_dest == CfgPlTr.destination.getValue():
@@ -1099,6 +1377,7 @@ def My_setEvent(self, event):
 # First, call the original code
 #
     orig_EVB_setEvent(self, event)
+    self.EPGTr_wanted = None    # Ignore a translation of the previous event
 
 # If we aren't translating then we have nothing more to do...
 #
@@ -1121,8 +1400,11 @@ def My_setEvent(self, event):
 #
     uref = make_uref(event.getEventId(), self.currentService.getServiceName())
     (t_title, t_descr) = AfCache.fetch(uref)
-    if t_descr is None:  # Not there...
+    if t_descr is not None:
+        show_in_EventView(self, t_title, t_descr)
+        return
 
+# Not there...
 # You may need to lookup in EventBase.setEvent to see how these fields
 # are used and so how you can get the text to translate.
 # On all distros (ATV PLi Vix eight):
@@ -1130,15 +1412,23 @@ def My_setEvent(self, event):
 #     self["FullDescription"] ScrollLabel object in all distros.
 #   o The current title will have been set as the Title
 #
-# So get them from there and translate them
+# So get them from there and translate them, the original text stays until
+# the translation arrives.
 # Where the translations actually needs to be installed is
-# version-dependent - see the end of this function.
+# version-dependent - see show_in_EventView().
 #
-        title = self.getTitle().strip()
-        descr = self["FullDescription"].getText().strip()
-        (t_title, t_descr) = EPGdata_translate(title, descr,
-             event.getBeginTime(), event.getDuration(), uref)
+    title = self.getTitle().strip()
+    descr = self["FullDescription"].getText().strip()
+    self.EPGTr_wanted = uref
 
+    def ready(results):
+        if self.EPGTr_wanted == uref:
+            show_in_EventView(self, results[0][0], results[0][1])
+
+    translate_events(id(self), [(uref, title, descr, event.getBeginTime(), event.getDuration())], curr_dest, ready)
+
+
+def show_in_EventView(self, t_title, t_descr):
 # We have a set of translations now.
 # Different skins use different fields for these data, so
 # populate both for each.
@@ -1199,6 +1489,7 @@ def My_EVB__init__(self, *args, **kwargs):
 # Start each EventView in the user-chosen translate mode
 #
     self.EPGTr_translating = CfgPlTr.start_EV_trans.getValue()
+    self.onClose.append(self.EPGTr_forget)
 
 
 # ==================================================================
@@ -1213,14 +1504,15 @@ autostart_init_done = False
 
 
 def autostart(reason, **kwargs):
-    global orig_EVB__init__, orig_EVB_setEvent
+    global orig_EVB__init__, orig_EVB_setEvent, cache_saved
     global autostart_init_done      # Otherwise we create a local one
 
 # We only want to do this when starting (reason == 0)
 # AND we only want to do it once (although we will probably only get
 # called once with reason 0).
 
-    if reason != 0:
+    if reason != 0:     # enigma2 stops
+        AfCache.save(cache_file)
         return
     if autostart_init_done:
         return
@@ -1240,6 +1532,11 @@ def autostart(reason, **kwargs):
 #
     EventViewBase.EPGTr_ToggleMode = EPGTr_ToggleMode
     EventViewBase.EPGTr_ToggleView = EPGTr_ToggleView
+    EventViewBase.EPGTr_forget = EPGTr_forget
+    EventViewBase.EPGTr_wanted = None
+
+    AfCache.load(cache_file)
+    cache_saved = time.time()
 
 
 # ==================================================================

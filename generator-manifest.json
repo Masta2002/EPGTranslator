@@ -1,8 +1,8 @@
 {
   "branch": "main",
   "depends_recipe": "",
-  "description_control": "epgtranslator...",
-  "description_recipe": "epgtranslator...",
+  "description_control": "Translate the EPG with Google Translate",
+  "description_recipe": "Translate the EPG with Google Translate",
   "history_source_dir": "EPGTranslator",
   "internal_package_name": "enigma2-plugin-extensions-epgtranslator",
   "module_dir_name": "EPGTranslator",

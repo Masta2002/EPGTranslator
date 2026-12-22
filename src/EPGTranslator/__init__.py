@@ -1,25 +1,34 @@
-# -*- coding: utf-8 -*-
+# PYTHON IMPORTS
+from gettext import bindtextdomain, dgettext, gettext, translation
+from os.path import join
+
+# ENIGMA IMPORTS
 from Components.Language import language
 from Tools.Directories import resolveFilename, SCOPE_PLUGINS
-import gettext
 
 PluginLanguageDomain = "EPGTranslator"
-PluginLanguagePath = "Extensions/EPGTranslator/locale"
+PLUGINPATH = resolveFilename(SCOPE_PLUGINS, f"Extensions/{PluginLanguageDomain}/")
 
 
 def localeInit():
-	gettext.bindtextdomain(PluginLanguageDomain, resolveFilename(SCOPE_PLUGINS, PluginLanguagePath))
+	bindtextdomain(PluginLanguageDomain, join(PLUGINPATH, "locale"))
+
+
+def pluginCatalog():
+	# The plugin's own catalogue for the current language ({} without one); gettext caches the file.
+	return getattr(translation(PluginLanguageDomain, join(PLUGINPATH, "locale"), fallback=True), "_catalog", {})
 
 
 def _(txt):
-	if gettext.dgettext(PluginLanguageDomain, txt):
-		return gettext.dgettext(PluginLanguageDomain, txt)
-	else:
-		print("[" + PluginLanguageDomain + "] fallback to default translation for " + txt)
-		return gettext.gettext(txt)
+	t = dgettext(PluginLanguageDomain, txt)
+	if t == txt and txt not in pluginCatalog():
+		# Only strings the plugin does not translate fall back to enigma2's catalogue: a translation
+		# equal to the English text (German "Action") must not become enigma2's own one ("Aktion").
+		t = gettext(txt)
+	return t
 
 
 localeInit()
 language.addCallback(localeInit)
 
-__version__ = "1.0"
+__version__ = "3.03"

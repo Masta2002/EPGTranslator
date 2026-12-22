@@ -38,9 +38,9 @@ from .AutoflushCache import AutoflushCache
 from .Skin import MySD
 
 # for localized messages
-from . import _
+from . import _, __version__, PluginLanguageDomain
 
-EPGTrans_vers = "3.02-release"
+EPGTrans_vers = __version__
 
 # Useful constants for EPG fetching.
 #
@@ -508,7 +508,8 @@ plugin_location = os.path.dirname(os.path.realpath(__file__))
 
 class TranslatorConfig(Setup):
     def __init__(self, session):
-        Setup.__init__(self, session, "TranslatorConfig", plugin="Extensions/EPGTranslator", PluginLanguageDomain="EPGTranslator")
+        # The language domain without a keyword: updatepot.sh searches the sources for its assignment.
+        Setup.__init__(self, session, "TranslatorConfig", "Extensions/EPGTranslator", PluginLanguageDomain)
         self.setTitle(_("EPG Translator Setup - ") + EPGTrans_vers)
         CfgPlTr.timeout_hr.addNotifier(self.changeTimeout)
 

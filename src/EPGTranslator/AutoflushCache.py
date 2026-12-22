@@ -35,7 +35,7 @@ class AutoflushCache:
             ix = nx
         if ix > 0:  # Something to clear
             for kx in range(ix):    # Delete the key/vals
-                del self.cache[self.clear_time[kx][1]]
+                self.cache.pop(self.clear_time[kx][1], None)
 # Then delete the clear times
             del self.clear_time[0:ix]
         return now
@@ -49,7 +49,7 @@ class AutoflushCache:
 # Iff this key already exists we need to remove its related clear_time
 # entry.
         if key in self.cache:
-            self.clear_time.remove(key)
+            self.clear_time = [item for item in self.clear_time if item[1] != key]
         self.cache[key] = val
         if abs_timeout > 0:
             until = str(int(abs_timeout))
@@ -81,7 +81,7 @@ class AutoflushCache:
     def delete(self, key):
         if key in self.cache:
             del self.cache[key]
-            self.clear_time.remove(key)
+            self.clear_time = [item for item in self.clear_time if item[1] != key]
 
 # Remove all keys
 #

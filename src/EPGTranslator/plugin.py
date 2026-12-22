@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 #
+import json
 import re
 import time
 import os
 import traceback
 
 # Python3 version
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlencode
 from urllib.request import Request, urlopen
 
 
@@ -29,7 +30,6 @@ from Screens.Setup import Setup
 from Screens.VirtualKeyBoard import VirtualKeyBoard
 
 from .AutoflushCache import AutoflushCache
-from .HTML5Entities import name2codepoint
 
 # Get the skin settings etc.
 # These are defined wrt a FullHD setting, and will be scaled if
@@ -41,10 +41,6 @@ from .Skin import MySD
 from . import _
 
 EPGTrans_vers = "3.02-release"
-
-# Who we will pretend to be when calling translate.google.com
-#
-dflt_UA = 'OpenVix EPG Translator (Mozilla/5.0 compat): ' + EPGTrans_vers
 
 # Useful constants for EPG fetching.
 #
@@ -129,6 +125,16 @@ CfgPlTr.showtrace = ConfigBoolean(default=False)
 
 curr_dest = CfgPlTr.destination.getValue()
 
+
+# Use a changed destination language at once, not only after a restart.
+#
+def sync_curr_dest(configElement):
+    global curr_dest
+    curr_dest = configElement.getValue()
+
+
+CfgPlTr.destination.addNotifier(sync_curr_dest, initial_call=False)
+
 # Now we have the config vars, create an AutoflushCache to hold the
 # translations. We are storing tuples, so give a suitable null_return
 #
@@ -155,71 +161,64 @@ def applySkinVars(skin, dict):
     return skin
 
 # ==================================================================
-# Translate HTML Entities (&xxx;) in text
-# The standard python name2codepoint (in htmlentitydefs for Py2,
-# html.entities for Py3) is incomplete, so we'll use a complete
-# one (which is easy to create).
-#
-
-
-def transHTMLEnts(text):
-    def repl(ent):              # The code for re.sub to run on matches
-        res = ent.group(0)      # get the text of the match
-        ent = res[1:-1].lower()  # Strip & and ;
-        if re.match(r"#\d+", ent):  # Numeric entity
-            res = chr(int(ent[1:]))
-        else:
-            try:                    # Look it up...
-                res = chr(name2codepoint[ent])
-            except Exception:       # Leave as-is
-                pass
-        return res
-    text = re.sub("&.{,30}?;", repl, text)
-    return str(text)
-
-# ==================================================================
 # A function to make a call to Google translate
 # It may be dealing with only a sub-text of the original as
 # DO_translation() will be splitting and long text and making
 # multiple calls here.
 # Spilt from DO_translation() to make the code more readable, and hence
 # more easily maintained.
-# This is the only code to know about the Web call and structure of the
-# returned page.
+# This is the only code to know about the Web calls and the structure of
+# the returned data.
 #
+# The former https://translate.google.com/m page now redirects to a
+# captcha (HTTP 429), so use the JSON interfaces.
+# Each of them is only reliable with one method: the first one is often
+# refused (429) for GET, the second one always for POST.
+#
+
+
+def fetch_json(url, params, post):
+    query = urlencode(params)
+    if post:
+        request = Request(url, data=query.encode('utf-8'))
+    else:
+        request = Request(url + '?' + query)
+    request.add_header('User-Agent', 'Mozilla/5.0')
+    with urlopen(request, timeout=10) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+# The result is a list of sentences: [[["translated", "original", ...], ...], ...]
+#
+def translate_gtx(text, source, dest):
+    params = {'client': 'gtx', 'sl': source, 'tl': dest, 'dt': 't', 'q': text}
+    data = fetch_json('https://translate.googleapis.com/translate_a/single', params, True)
+    return ''.join(part[0] for part in data[0] if part and part[0])
+
+
+# The result is ["translated"], or [["translated", "detected language"]]
+# for an automatic source language.
+#
+def translate_clients5(text, source, dest):
+    params = {'client': 'dict-chrome-ex', 'sl': source, 'tl': dest, 'q': text}
+    data = fetch_json('https://clients5.google.com/translate_a/t', params, False)
+    return data[0] if isinstance(data[0], str) else data[0][0]
 
 
 def PART_translate(enc_text, source, dest):
-
-# The /m url produces a smaller result to the "full" (/) page.
-# It also (more importantly) actually returns the translated enc_text!
+    text = unquote(enc_text)
+    for translate in (translate_gtx, translate_clients5):
+        try:
+            newtext = translate(text, source, dest)
+            if newtext:
+                return (False, newtext)
+# Don't bother to distinguish error, just try the next one...
 #
-    url = 'https://translate.google.com/m?&sl=%s&tl=%s&q=%s' % (source, dest, enc_text)
-    agents = {'User-Agent': dflt_UA}
-
-# We'll extract the result from the returned web-page
-# This is currently (07 Dec 2020) in a div with its last item making it
-# a result-container...and we want everything up to the end of the div
-# A hack (we don't parse the entire HTML), but simple.
-#
-    before_trans = 'class="result-container">'
-    end_trans = '</div>'
-    failed = True
-    request = Request(url, headers=agents)
-    try:
-# Ensure the result is marked as utf-8 (Py2 needs it, Py3 doesn't, but
-# doesn't object to the usage).
-#
-        output = urlopen(request, timeout=20).read().decode('utf-8')
-        data = output[output.find(before_trans) + len(before_trans):]
-        newtext = data.split(end_trans)[0]
-        newtext = transHTMLEnts(newtext)
-        failed = False
-# Don't bother to distinguish error...
-#
-    except Exception:
-        newtext = ''    # leaving failed as True
-    return (failed, newtext)
+        except Exception as e:
+            print('[EPGTranslator-Plugin] %s, %s: "%s"' % (translate.__name__, type(e).__name__, e))
+            if CfgPlTr.showtrace.getValue():
+                traceback.print_exc()
+    return (True, '')
 
 
 # ==================================================================
@@ -235,12 +234,17 @@ for c in ([" ", "\n", "\t"]):   # Actually .<ws>
     enc_space = enc_space + nenc_sep + quote(c)
     nenc_sep = '|'
 
+# Ends the result of DO_translation() if (a part of) the text could not be
+# translated.
+#
+failed_mark = "...unable to translate"
+
+
 # The routine to actually sort out the translation of the text.
 # This is NOT an object method, so that it can be called from "anywhere"
 # This routine expects to get normal ("raw") text and will return the
 # same.
-# So *it* knows about URL encoding and HTMLEntity translation, so that
-# the callers do not need to.
+# So *it* knows about URL encoding, so that the callers do not need to.
 # It will split the incoming text (if necessary) into sub-texts of a
 # length that Google translate can handle, then stitch them back
 # together.
@@ -261,6 +265,9 @@ def DO_translation(text, source, dest):     # source, dest are langs
 #
     for rpl in ("\xc2\x8a", "\xee\x82\x8a"):
         text = text.replace(rpl, "\n")
+
+    if not text.strip():        # Nothing to translate
+        return ''
 
     enc_text = quote(text)
     enc_len = len(enc_text)
@@ -298,7 +305,7 @@ def DO_translation(text, source, dest):     # source, dest are langs
                 split_re2 = re.compile(split_re2)
                 match = split_re2.search(enc_text, si, ri)
             if match is None:
-                res += "...unable to translate"
+                res += failed_mark
                 break
             this_encpart = match.group(1)
             this_sep = unquote(match.group(2))
@@ -308,7 +315,7 @@ def DO_translation(text, source, dest):     # source, dest are langs
 #
         (failed, this_part) = PART_translate(this_encpart, source, dest)
         if failed:
-            res += "...unable to translate"
+            res += failed_mark
             break
 
 # Append the translated sub-text and the discovered separator
@@ -397,8 +404,6 @@ sepline = "**********"
 
 
 def EPGdata_translate(title, descr, start, duration, uref):
-    global sepline, begin_matcher, end_matcher
-
 # Some descriptions (e.g. UK Freeview) may contain "properties" in [] at
 # the end.  And so [S,AD] (subtitles, audio-description) end up being
 # translated (e.g. for en -> de [S,AD] -> [TRAURIG]).
@@ -422,40 +427,41 @@ def EPGdata_translate(title, descr, start, duration, uref):
             if len(res) > 0:    # Only if findall succeeded
                 (desc, prop) = res[0]
 
+    source = CfgPlTr.source.getValue()
+    title = title.strip()
+    translated = None
+    if title and desc:
 # We wish to translate the title and description in one call
 # So we:
 #   send sepline\n+title+\nsepline\n+desc
-#   take the first line of what comes back
-#   split the rest into two based on that first line
-#
-    r_text = sepline + "\n" + title + "\n" + sepline + "\n" + desc
-    t_text = DO_translation(r_text, CfgPlTr.source.getValue(), curr_dest)
-
-# Check that the first line is a set of "*"s (from sepline)
+#   split what comes back at the lines of "*"s
 # The number of these may differ from that in sepline!
-# That different number will be used for the second separator too.
 #
-    try:
-        (t_sep, t_rest) = t_text.split("\n", 1)
-    except Exception:
-        t_sep = "SPER"              # To fail "Something not from sepline"
-
-    if re.match(r"[^*]", t_sep):    # Something not from sepline
-        t_title = _("Translation error")
-        t_descr = t_text
+        r_text = sepline + "\n" + title + "\n" + sepline + "\n" + desc
+        t_text = DO_translation(r_text, source, curr_dest)
+        if t_text.endswith(failed_mark):
+            return (_("Translation error"), t_text)
+        translated = re.match(r"\*+\s*\n(.*?)\n\s*\*{3,}\s*\n(.*)$", t_text, flags=re.S)
+    if translated:
+        (t_title, t_descr) = (translated.group(1).strip(), translated.group(2).strip())
     else:
-        try:
-            (t_title, t_descr) = t_rest.split("\n" + t_sep + "\n", 1)
-            if prop != "":
+# Only one of them is set, or the separators did not survive the
+# translation. So translate them one by one.
+#
+        t_title = DO_translation(title, source, curr_dest)
+        t_descr = DO_translation(desc, source, curr_dest)
+        if t_title.endswith(failed_mark) or t_descr.endswith(failed_mark):
+            return (_("Translation error"), t_descr or t_title)   # Not cached
+
 # prop will contain the "correct" trailing/whitespace
 # But ignore props for an rtol language, as it will mess them up (may
 # be messed up anyway, but no need to ensure it).
 #
-                if curr_dest not in rtol:
-                    if prepend_props:
-                        t_descr = prop + t_descr
-                    else:
-                        t_descr = t_descr + prop
+    if curr_dest not in rtol:
+        if prepend_props:
+            t_descr = prop + t_descr
+        else:
+            t_descr = t_descr + prop
 
 # Work out a timeout for the result.
 # If we have a specific timeout (in hours) use it, but if this is 0 set
@@ -466,20 +472,15 @@ def EPGdata_translate(title, descr, start, duration, uref):
 # use as a cache basis (its original start time being useless for
 # this).
 #
-            if start is None:   # A non-native recording?
-                to = int(time.time() + 10800)
-            else:
-                to = int(start + duration + 60 * config.epg.histminutes.getValue())
-            if CfgPlTr.timeout_hr.getValue() > 0:
-                limit = int(time.time() + 3600 * CfgPlTr.timeout_hr.getValue())
-                if limit < to:
-                    to = limit
-            AfCache.add(uref, (t_title, t_descr), abs_timeout=to)
-        except Exception as e:  # Use originals on a failure...
-            print('[EPGTranslator-Plugin] translateEPG, %s: "%s"' % (type(e).__name__, e))
-            if (CfgPlTr.showtrace.getValue()):
-                traceback.print_exc()
-            (t_title, t_descr) = (title, descr)
+    if start is None:   # A non-native recording?
+        to = int(time.time() + 10800)
+    else:
+        to = int(start + duration + 60 * config.epg.histminutes.getValue())
+    if CfgPlTr.timeout_hr.getValue() > 0:
+        limit = int(time.time() + 3600 * CfgPlTr.timeout_hr.getValue())
+        if limit < to:
+            to = limit
+    AfCache.add(uref, (t_title, t_descr), abs_timeout=to)
 
     return (t_title, t_descr)
 

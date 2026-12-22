@@ -1,5 +1,5 @@
 When activated this plugin will provide a translation of programme
-descriptions, using translate.google.com.
+descriptions, using Google Translate.
 Translations for a programme are cached (in memory - there is no
 persistent database)
 

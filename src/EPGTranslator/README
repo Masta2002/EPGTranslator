@@ -1,7 +1,8 @@
 When activated this plugin will provide a translation of programme
-descriptions, using translate.google.com.
-Translations for a programme are cached (in memory - there is no
-persistent database)
+descriptions, using Google Translate (or MyMemory, if Google does not
+answer), or DeepL if you enter the key of your account.
+Translations for a programme are cached, also over a restart (in
+/etc/enigma2/epgtranslator.cache).
 
 If you start the plugin through the plugin menu it will display the
 translation for the current programme.  You can move through this
@@ -25,6 +26,9 @@ may set:
       them in place until they would drop out of the EPG)
     o Whether to show the original description along with the
       translation
+    o Whether to translate the Now/Next titles in the infobar
+    o How many of the next programmes are translated in advance
+    o The API key of a DeepL account
     o Back - to toggle between the main and alternative translations
     o OK - to enter text for translating
 

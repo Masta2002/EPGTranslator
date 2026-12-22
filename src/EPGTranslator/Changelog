@@ -45,3 +45,60 @@ Fixes, mostly to fix the display of Arabic translations.
   o Fix the Menu key label to have a black background.
 
   o Add the (newly added) Back description to helptext.
+
+3.03-release
+
+  o Use the JSON interfaces of Google Translate, the page used so far
+    only returns a captcha (HTTP 429).
+
+  o Use MyMemory if Google does not answer.
+
+  o Translate in the background, enigma2 is no longer blocked.
+
+  o Use a changed destination language without a restart.
+
+  o Translate events without a description, and events where the
+    separator does not survive the translation.
+
+  o Incomplete translations are no longer cached.
+
+  o Fix a crash when a cached translation is replaced.
+
+  o Show a message for channels without EPG, instead of a crash or the
+    text of the previous channel.
+
+  o Hide the screen on boxes without alpha control too.
+
+  o German translation.
+
+3.04-release
+
+  o Translated titles for Now/Next in the infobar, for all skins (off by
+    default).
+
+  o The cache survives a restart of enigma2.
+
+  o Translate the next programs in advance, several of them in one call.
+
+  o Use DeepL if the key of an account is set.
+
+  o Leave some time between two calls, and prefer the other services for
+    ten minutes if one of them refuses to work.
+
+  o Cache the translation of recordings.
+
+  o Show the channel name in the title on all images.
+
+  o Changing the settings no longer stacks another screen each time.
+
+  o Do not crash if no channel is running.
+
+  o Split long texts without spaces too, and keep the space in front of
+    [S,AD].
+
+  o Clean up the code, and smaller pictures.
+
+  o The texts of the main screen no longer reach beyond its right edge.
+
+  o Without the source text the translation was cut off in the middle of
+    the main screen.
